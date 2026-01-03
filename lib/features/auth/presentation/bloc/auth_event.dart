@@ -16,3 +16,26 @@ class AuthGoogleLoginPressed extends AuthEvent {}
 
 // 3. Utilizatorul apasă "Logout"
 class AuthLogoutPressed extends AuthEvent {}
+
+class AuthSignUpPressed extends AuthEvent {
+  final String email;
+  final String password;
+  final String name;
+
+  AuthSignUpPressed({required this.email, required this.password, required this.name});
+}
+
+// Eveniment când apasă pe butonul "Login"
+class AuthLoginPressed extends AuthEvent {
+  final String email;
+  final String password;
+
+  AuthLoginPressed({required this.email, required this.password});
+}
+
+class AuthUpdateProfile extends AuthEvent {
+  final String? name;
+  final String? photoPath;
+
+  AuthUpdateProfile({this.name, this.photoPath});
+}

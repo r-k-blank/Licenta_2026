@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:firebase_core/firebase_core.dart'; // 👈 1. IMPORT OBLIGATORIU
+import 'package:firebase_core/firebase_core.dart'; 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'core/constants/app_colors.dart';
 import 'features/auth/data/repositories/auth_repository_impl.dart';
@@ -10,12 +10,14 @@ import 'features/auth/presentation/bloc/auth_event.dart';
 import 'features/auth/presentation/bloc/auth_state.dart';
 import 'features/auth/presentation/screens/auth_screen.dart';
 import 'navigation/main_navigation.dart'; 
+import 'features/trips/data/repositories/trip_repository_impl.dart'; // Import
+import 'features/trips/presentation/bloc/trip_bloc.dart'; // Import
+import 'features/trips/presentation/bloc/trip_event.dart'; // Import
+import 'features/social/data/repositories/social_repository.dart';
 
-// 👈 2. Funcția TREBUIE să fie 'async'
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   
-  // 👈 3. LINIA MAGICĂ CARE LIPSEA SAU NU ERA EXECUTATĂ
   await Firebase.initializeApp();
 
   SystemChrome.setPreferredOrientations([
@@ -30,12 +32,27 @@ class AtlasApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RepositoryProvider<AuthRepository>(
-      create: (context) => AuthRepositoryImpl(),
-      child: BlocProvider<AuthBloc>(
-        create: (context) => AuthBloc(
-          authRepository: context.read<AuthRepository>(),
-        )..add(AuthSubscriptionRequested()),
+     return MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<AuthRepository>(create: (_) => AuthRepositoryImpl()),
+        // 👇 1. Adăugăm TripRepository
+        RepositoryProvider<TripRepository>(create: (_) => TripRepositoryImpl()),
+        RepositoryProvider<SocialRepository>(create: (_) => SocialRepository()),
+      ],
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<AuthBloc>(
+            create: (context) => AuthBloc(
+              authRepository: context.read<AuthRepository>(),
+            )..add(AuthSubscriptionRequested()),
+          ),
+          // 👇 2. Adăugăm TripBloc
+          BlocProvider<TripBloc>(
+            create: (context) => TripBloc(
+              tripRepository: context.read<TripRepository>(),
+            )..add(LoadTrips()), // Îi zicem să încarce lista imediat ce pornește
+          ),
+        ],
         child: MaterialApp(
           title: 'ATLAS',
           debugShowCheckedModeBanner: false,

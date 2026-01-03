@@ -1,178 +1,201 @@
 import 'package:flutter/material.dart';
-import 'package:my_atlas/core/constants/app_colors.dart';
-import 'trip_detail_screen.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart'; // Pentru formatarea datei
+import '../../../../core/constants/app_colors.dart';
+import '../bloc/trip_bloc.dart';
+import '../bloc/trip_event.dart';
+import '../bloc/trip_state.dart';
+import '../widgets/trip_card.dart';
+import 'trip_detail_screen.dart'; // Asigură-te că ai fișierul ăsta, chiar și gol
 
 class TripsListScreen extends StatelessWidget {
-  const TripsListScreen({Key? key}) : super(key: key);
+  const TripsListScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final List<Map<String, dynamic>> trips = [
-      {
-        'title': 'Summer in Italy',
-        'dates': '12-20 July',
-        'status': 'Upcoming',
-        'image': 'https://images.unsplash.com/photo-1523906834658-6e24ef2386f9',
-      },
-      {
-        'title': 'Winter in Japan',
-        'dates': '5-15 Dec',
-        'status': 'Planning',
-        'image': 'https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e',
-      },
-    ];
-
     return Scaffold(
       appBar: AppBar(
         title: const Text(
           'My Journeys',
-          style: TextStyle(
-            color: AppColors.primary,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary),
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
+        automaticallyImplyLeading: false, // Fără săgeată înapoi dacă e în tab bar
       ),
-      body: trips.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.explore_outlined,
-                    size: 120,
-                    color: Colors.grey.shade300,
-                  ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'No trips yet',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  ElevatedButton(
-                    onPressed: () {},
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.secondary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 32,
-                        vertical: 16,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(30),
-                      ),
-                    ),
-                    child: const Text(
-                      'Create Trip',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          : ListView.builder(
+      // 👇 AICI ESTE BLoC-ul ÎN ACȚIUNE
+      body: BlocBuilder<TripBloc, TripState>(
+        builder: (context, state) {
+          // CAZ 1: Se încarcă
+          if (state is TripLoading) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          
+          // CAZ 2: Eroare
+          if (state is TripError) {
+            return Center(child: Text('Error: ${state.message}'));
+          }
+
+          // CAZ 3: Avem date (sau lista e goală)
+          if (state is TripLoaded) {
+            if (state.trips.isEmpty) {
+              return _buildEmptyState();
+            }
+            
+            return ListView.builder(
               padding: const EdgeInsets.all(16),
-              itemCount: trips.length,
+              itemCount: state.trips.length,
               itemBuilder: (context, index) {
-                final trip = trips[index];
-                return GestureDetector(
+                final trip = state.trips[index];
+                return TripCard(
+                  title: trip.title,
+                  // Formatăm data (ex: 12 Oct 2023)
+                  date: DateFormat('d MMM yyyy').format(trip.startDate),
+                  budget: "€${trip.budget.toStringAsFixed(0)}",
+                  imageUrl: trip.imageUrl,
                   onTap: () {
-                    Navigator.push(
+                    // Navigare către detalii (o vom face mai târziu completă)
+                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (context) => TripDetailScreen(trip: trip),
+                        builder: (context) => TripDetailScreen(trip: trip), // Dacă ai eroare aici, comentează linia temporar
                       ),
                     );
                   },
-                  child: Container(
-                    height: 200,
-                    margin: const EdgeInsets.only(bottom: 16),
-                    child: Card(
-                      elevation: 4,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ColorFiltered(
-                            colorFilter: ColorFilter.mode(
-                              Colors.black.withOpacity(0.3),
-                              BlendMode.darken,
-                            ),
-                            child: Image.network(
-                              trip['image'],
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                          Positioned(
-                            left: 16,
-                            bottom: 16,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  trip['title'],
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  trip['dates'],
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 16,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Positioned(
-                            top: 16,
-                            right: 16,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: trip['status'] == 'Upcoming'
-                                    ? AppColors.success
-                                    : Colors.grey,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                trip['status'],
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  onDelete: () {
+                    // Ștergere reală din Firebase
+                    context.read<TripBloc>().add(DeleteTripPressed(trip.id));
+                  },
                 );
               },
-            ),
+            );
+          }
+
+          return const SizedBox.shrink();
+        },
+      ),
+      
+      // Butonul plutitor (+)
       floatingActionButton: FloatingActionButton(
-        onPressed: () {},
         backgroundColor: AppColors.secondary,
-        child: const Icon(Icons.add),
+        child: const Icon(Icons.add, color: Colors.white),
+        onPressed: () => _showAddTripDialog(context),
+      ),
+    );
+  }
+
+  // Widget pentru când nu ai nicio excursie
+  Widget _buildEmptyState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.flight_takeoff, size: 80, color: Colors.grey.shade300),
+          const SizedBox(height: 16),
+          const Text(
+            "Ready for takeoff?",
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          const Text("Add your first trip to start planning."),
+        ],
+      ),
+    );
+  }
+
+  // Formularul de adăugare (Bottom Sheet)
+  void _showAddTripDialog(BuildContext context) {
+    final titleController = TextEditingController();
+    final budgetController = TextEditingController();
+    DateTime selectedDate = DateTime.now();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true, // Ca să nu fie acoperit de tastatură
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          left: 20,
+          right: 20,
+          top: 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'New Adventure',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: titleController,
+              decoration: const InputDecoration(
+                labelText: 'Destination / Title',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.place),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: budgetController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Total Budget (€)',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.euro),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Selector de Dată Simplu
+            StatefulBuilder(
+              builder: (context, setState) => ListTile(
+                title: Text("Start Date: ${DateFormat('d MMM yyyy').format(selectedDate)}"),
+                trailing: const Icon(Icons.calendar_today),
+                shape: RoundedRectangleBorder(
+                    side: const BorderSide(color: Colors.grey),
+                    borderRadius: BorderRadius.circular(4)),
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: selectedDate,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime(2030),
+                  );
+                  if (picked != null) {
+                    setState(() => selectedDate = picked);
+                  }
+                },
+              ),
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.secondary,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+              ),
+              onPressed: () {
+                if (titleController.text.isNotEmpty) {
+                  // 🔥 TRIMITERE EVENIMENT CĂTRE BLOC
+                  // Observă cum folosim contextul PĂRINTE (context, nu ctx) pentru a găsi BLoC-ul
+                  context.read<TripBloc>().add(
+                    AddTripPressed(
+                      titleController.text,
+                      selectedDate,
+                      double.tryParse(budgetController.text) ?? 0.0,
+                    ),
+                  );
+                  Navigator.pop(ctx); // Închide fereastra
+                }
+              },
+              child: const Text('Create Trip', style: TextStyle(fontSize: 16, color: Colors.white)),
+            ),
+          ],
+        ),
       ),
     );
   }

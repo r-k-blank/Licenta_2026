@@ -1,45 +1,107 @@
 import 'package:flutter/material.dart';
-import 'package:my_atlas/core/constants/app_colors.dart';
+import 'package:flutter_map/flutter_map.dart'; // Pachetul de hărți
+import 'package:latlong2/latlong.dart'; // Coordonate
+import 'package:geolocator/geolocator.dart'; // GPS
+import '../../../../core/constants/app_colors.dart';
 
 class DiscoverScreen extends StatefulWidget {
-  const DiscoverScreen({Key? key}) : super(key: key);
+  const DiscoverScreen({super.key});
 
   @override
   State<DiscoverScreen> createState() => _DiscoverScreenState();
 }
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
-  String selectedCategory = 'Nature';
-  final List<String> categories = ['Nature', 'City', 'Food', 'History'];
-  final List<Map<String, dynamic>> featuredPlaces = [
-    {
-      'name': 'Santorini',
-      'rating': 4.9,
-      'image': 'https://images.unsplash.com/photo-1613395877344-13d4a8e0d49e',
-    },
-    {
-      'name': 'Tokyo',
-      'rating': 4.8,
-      'image': 'https://images.unsplash.com/photo-1540959733332-eab4deabeeaf',
-    },
-    {
-      'name': 'Paris',
-      'rating': 4.7,
-      'image': 'https://images.unsplash.com/photo-1502602898657-3e91760cbb34',
-    },
-  ];
+  // Coordonate default (Centrul Europei/României)
+  LatLng _currentLocation = const LatLng(45.9432, 24.9668);
+  bool _isLoading = true;
+  final MapController _mapController = MapController();
+
+  @override
+  void initState() {
+    super.initState();
+    _determinePosition();
+  }
+
+  // Funcția care cere permisiunea și ia locația
+  Future<void> _determinePosition() async {
+    bool serviceEnabled;
+    LocationPermission permission;
+
+    // 1. Verificăm dacă GPS-ul e pornit
+    serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      setState(() => _isLoading = false);
+      return;
+    }
+
+    // 2. Cerem permisiunea
+    permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied) {
+        setState(() => _isLoading = false);
+        return;
+      }
+    }
+
+    if (permission == LocationPermission.deniedForever) {
+      setState(() => _isLoading = false);
+      return;
+    }
+
+    // 3. Obținem poziția curentă
+    final position = await Geolocator.getCurrentPosition();
+    setState(() {
+      _currentLocation = LatLng(position.latitude, position.longitude);
+      _isLoading = false;
+    });
+    
+    // Mutăm harta pe poziția utilizatorului
+    _mapController.move(_currentLocation, 13.0);
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
         children: [
-          Container(
-            color: AppColors.mapWater,
-            child: const Center(
-              child: Icon(Icons.map, size: 100, color: Colors.white54),
+          // ---------------- STRATUL 1: HARTA ----------------
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _currentLocation,
+              initialZoom: 6.0,
+              minZoom: 3.0,
+              maxZoom: 18.0,
             ),
+            children: [
+              // Harta de fundal (OpenStreetMap standard)
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'com.r_k_blank.my_atlas',
+              ),
+              
+              // Marker pentru locația ta
+              MarkerLayer(
+                markers: [
+                  if (!_isLoading)
+                    Marker(
+                      point: _currentLocation,
+                      width: 80,
+                      height: 80,
+                      child: const Icon(
+                        Icons.location_pin,
+                        color: AppColors.secondary,
+                        size: 40,
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ),
+
+          // ---------------- STRATUL 2: UI (Search & Categories) ----------------
           SafeArea(
             child: Column(
               children: [
@@ -60,8 +122,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     child: TextField(
                       decoration: InputDecoration(
                         hintText: 'Where to next?',
-                        prefixIcon: const Icon(Icons.menu),
-                        suffixIcon: const Icon(Icons.tune),
+                        prefixIcon: const Icon(Icons.search, color: AppColors.primary),
                         border: InputBorder.none,
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -71,128 +132,22 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     ),
                   ),
                 ),
-                SizedBox(
-                  height: 50,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    itemCount: categories.length,
-                    itemBuilder: (context, index) {
-                      final category = categories[index];
-                      final isSelected = category == selectedCategory;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: FilterChip(
-                          label: Text(category),
-                          selected: isSelected,
-                          onSelected: (selected) {
-                            setState(() => selectedCategory = category);
-                          },
-                          backgroundColor: Colors.white,
-                          selectedColor: AppColors.secondary,
-                          labelStyle: TextStyle(
-                            color: isSelected ? Colors.white : AppColors.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const Spacer(),
-                SizedBox(
-                  height: 280,
-                  child: Stack(
-                    children: [
-                      ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: featuredPlaces.length,
-                        itemBuilder: (context, index) {
-                          final place = featuredPlaces[index];
-                          return Container(
-                            width: 300,
-                            margin: const EdgeInsets.only(right: 16),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(16),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(0.15),
-                                  blurRadius: 15,
-                                  offset: const Offset(0, 5),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                ClipRRect(
-                                  borderRadius: const BorderRadius.vertical(
-                                    top: Radius.circular(16),
-                                  ),
-                                  child: Image.network(
-                                    place['image'],
-                                    height: 180,
-                                    width: double.infinity,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        place['name'],
-                                        style: const TextStyle(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        children: [
-                                          const Icon(
-                                            Icons.star,
-                                            color: Colors.amber,
-                                            size: 20,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            place['rating'].toString(),
-                                            style: const TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                      Positioned(
-                        top: 8,
-                        right: 24,
-                        child: FloatingActionButton.small(
-                          onPressed: () {},
-                          backgroundColor: Colors.white,
-                          child: const Icon(
-                            Icons.my_location,
-                            color: AppColors.secondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 32),
+                // Aici poți adăuga înapoi lista de categorii (Chips) dacă vrei
               ],
+            ),
+          ),
+
+          // ---------------- STRATUL 3: Buton de recentrare ----------------
+          Positioned(
+            right: 16,
+            bottom: 100, // Mai sus de BottomBar
+            child: FloatingActionButton(
+              heroTag: 'gps_btn',
+              backgroundColor: Colors.white,
+              child: const Icon(Icons.my_location, color: AppColors.primary),
+              onPressed: () {
+                _mapController.move(_currentLocation, 15.0);
+              },
             ),
           ),
         ],

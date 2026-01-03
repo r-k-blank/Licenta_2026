@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:my_atlas/core/constants/app_colors.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart';
+import '../../../../core/constants/app_colors.dart';
+import '../../data/repositories/trip_repository_impl.dart';
+import '../../domain/entities/trip.dart';
+import '../../domain/entities/activity.dart';
 
 class TripDetailScreen extends StatelessWidget {
-  final Map<String, dynamic> trip;
+  final Trip trip;
 
-  const TripDetailScreen({Key? key, required this.trip}) : super(key: key);
+  const TripDetailScreen({super.key, required this.trip});
 
   @override
   Widget build(BuildContext context) {
@@ -13,8 +18,8 @@ class TripDetailScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            trip['title'],
-            style: const TextStyle(color: AppColors.primary),
+            trip.title,
+            style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold),
           ),
           backgroundColor: Colors.white,
           elevation: 0,
@@ -32,299 +37,253 @@ class TripDetailScreen extends StatelessWidget {
         ),
         body: TabBarView(
           children: [
-            _buildItineraryTab(),
-            _buildBudgetTab(),
-            _buildPackingTab(),
+            _buildItineraryTab(context),
+            const Center(child: Text("AI Budget Coming Soon")), // Placeholder
+            const Center(child: Text("Packing List Coming Soon")), // Placeholder
           ],
+        ),
+        floatingActionButton: FloatingActionButton(
+          backgroundColor: AppColors.secondary,
+          child: const Icon(Icons.add, color: Colors.white),
+          onPressed: () => _showAddActivityDialog(context),
         ),
       ),
     );
   }
 
-  Widget _buildItineraryTab() {
-    final List<Map<String, dynamic>> itinerary = [
-      {'time': '09:00', 'place': 'Colosseum Tour', 'icon': Icons.museum},
-      {'time': '13:00', 'place': 'Lunch at Trastevere', 'icon': Icons.restaurant},
-      {'time': '16:00', 'place': 'Vatican Museums', 'icon': Icons.church},
-      {'time': '19:00', 'place': 'Trevi Fountain', 'icon': Icons.water},
-    ];
+  // --- TAB 1: ITINERARIUL REAL ---
+  Widget _buildItineraryTab(BuildContext context) {
+    final repo = context.read<TripRepository>();
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(24),
-      itemCount: itinerary.length,
-      itemBuilder: (context, index) {
-        final item = itinerary[index];
-        final isLast = index == itinerary.length - 1;
-
-        return IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 60,
-                child: Text(
-                  item['time'],
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primary,
-                  ),
-                ),
-              ),
-              Column(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      item['icon'],
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-                  if (!isLast)
-                    Expanded(
-                      child: Container(
-                        width: 2,
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade300,
-                          borderRadius: BorderRadius.circular(1),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 24),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
-                        blurRadius: 10,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Text(
-                    item['place'],
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildBudgetTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          Container(
-            height: 200,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
-                  blurRadius: 10,
-                ),
-              ],
-            ),
-            child: const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Total Budget',
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: Colors.grey,
-                    ),
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    '€1,200',
-                    style: TextStyle(
-                      fontSize: 48,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.blue.shade50,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
+    return StreamBuilder<List<Activity>>(
+      stream: repo.getActivities(trip.id),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        
+        if (!snapshot.hasData || snapshot.data!.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.auto_awesome,
-                    color: AppColors.secondary,
-                    size: 28,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'AI Insight',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Book museum tickets for Tuesday to save 15%',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Colors.black87,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                Icon(Icons.map_outlined, size: 60, color: Colors.grey.shade300),
+                const SizedBox(height: 10),
+                const Text("No activities yet. Add one!"),
               ],
             ),
-          ),
-          const SizedBox(height: 24),
-          _buildBudgetItem('Accommodation', '€450', '€450'),
-          _buildBudgetItem('Transport', '€200', '€180'),
-          _buildBudgetItem('Food', '€350', '€400'),
-          _buildBudgetItem('Activities', '€200', '€170'),
-        ],
-      ),
-    );
-  }
+          );
+        }
 
-  Widget _buildBudgetItem(String category, String estimated, String actual) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            category,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          Row(
-            children: [
-              Text(
-                estimated,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey.shade600,
-                  decoration: TextDecoration.lineThrough,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                actual,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.secondary,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+        final activities = snapshot.data!;
 
-  Widget _buildPackingTab() {
-    final List<Map<String, dynamic>> items = [
-      {'name': 'Passport & Documents', 'checked': true},
-      {'name': 'Camera', 'checked': true},
-      {'name': 'Chargers', 'checked': false},
-      {'name': 'Sunscreen', 'checked': false},
-      {'name': 'Comfortable Shoes', 'checked': true},
-    ];
+        return ListView.builder(
+          padding: const EdgeInsets.all(24),
+          itemCount: activities.length,
+          itemBuilder: (context, index) {
+            final item = activities[index];
+            final isLast = index == activities.length - 1;
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(24),
-      itemCount: items.length,
-      itemBuilder: (context, index) {
-        final item = items[index];
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.05),
-                blurRadius: 10,
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Ora
+                  SizedBox(
+                    width: 60,
+                    child: Text(
+                      DateFormat('HH:mm').format(item.time),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                  // Linia verticală + Bulina
+                  Column(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: const BoxDecoration(
+                          color: AppColors.secondary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          _getIconForType(item.type),
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                      if (!isLast)
+                        Expanded(
+                          child: Container(
+                            width: 2,
+                            margin: const EdgeInsets.symmetric(vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade300,
+                              borderRadius: BorderRadius.circular(1),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(width: 16),
+                  // Cardul cu Detalii
+                  Expanded(
+                    child: Dismissible( // Slide to delete
+                      key: Key(item.id),
+                      direction: DismissDirection.endToStart,
+                      background: Container(color: Colors.red),
+                      onDismissed: (_) {
+                        repo.deleteActivity(trip.id, item.id);
+                      },
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 24),
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.05),
+                              blurRadius: 10,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          item.title,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          child: CheckboxListTile(
-            title: Text(
-              item['name'],
-              style: TextStyle(
-                fontSize: 16,
-                decoration: item['checked']
-                    ? TextDecoration.lineThrough
-                    : TextDecoration.none,
-              ),
-            ),
-            value: item['checked'],
-            onChanged: (value) {},
-            activeColor: AppColors.success,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+            );
+          },
         );
       },
+    );
+  }
+
+  // Helper pentru iconițe
+  IconData _getIconForType(String type) {
+    switch (type) {
+      case 'food': return Icons.restaurant;
+      case 'museum': return Icons.museum;
+      case 'transport': return Icons.directions_bus;
+      default: return Icons.place;
+    }
+  }
+
+  // --- FORMULARUL DE ADĂUGARE ---
+  void _showAddActivityDialog(BuildContext context) {
+    final titleController = TextEditingController();
+    TimeOfDay selectedTime = TimeOfDay.now();
+    String selectedType = 'other';
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          left: 20,
+          right: 20,
+          top: 20,
+        ),
+        child: StatefulBuilder(
+          builder: (context, setState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Add Activity',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 20),
+              TextField(
+                controller: titleController,
+                decoration: const InputDecoration(
+                  labelText: 'Activity Name',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.edit),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: ListTile(
+                      title: Text("Time: ${selectedTime.format(context)}"),
+                      leading: const Icon(Icons.access_time),
+                      onTap: () async {
+                        final picked = await showTimePicker(
+                          context: context,
+                          initialTime: selectedTime,
+                        );
+                        if (picked != null) {
+                          setState(() => selectedTime = picked);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  // Dropdown simplu pentru tip
+                  DropdownButton<String>(
+                    value: selectedType,
+                    items: const [
+                      DropdownMenuItem(value: 'other', child: Icon(Icons.place)),
+                      DropdownMenuItem(value: 'food', child: Icon(Icons.restaurant)),
+                      DropdownMenuItem(value: 'museum', child: Icon(Icons.museum)),
+                    ],
+                    onChanged: (val) => setState(() => selectedType = val!),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.secondary,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                onPressed: () {
+                  if (titleController.text.isNotEmpty) {
+                    final now = DateTime.now();
+                    final activityDate = DateTime(
+                      now.year, now.month, now.day, 
+                      selectedTime.hour, selectedTime.minute
+                    );
+
+                    final activity = Activity(
+                      id: '', // Auto-gen
+                      title: titleController.text,
+                      time: activityDate,
+                      type: selectedType,
+                    );
+
+                    // Adăugăm direct prin Repository
+                    context.read<TripRepository>().addActivity(trip.id, activity);
+                    
+                    Navigator.pop(ctx);
+                  }
+                },
+                child: const Text('Add to Itinerary', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

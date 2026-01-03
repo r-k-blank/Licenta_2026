@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:my_atlas/core/constants/app_colors.dart';
 import 'package:my_atlas/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:my_atlas/features/auth/presentation/bloc/auth_event.dart';
+import 'package:my_atlas/features/auth/presentation/screens/login_screen.dart';
+import 'package:my_atlas/features/auth/presentation/screens/register_screen.dart';
 import 'package:my_atlas/navigation/main_navigation.dart';
 
 class AuthScreen extends StatelessWidget {
@@ -63,7 +65,9 @@ class AuthScreen extends StatelessWidget {
                     children: [
                       ElevatedButton(
                         onPressed: () {
-                          context.read<AuthBloc>().add(AuthGoogleLoginPressed());
+                          context.read<AuthBloc>().add(
+                            AuthGoogleLoginPressed(),
+                          );
                         },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.white,
@@ -91,7 +95,14 @@ class AuthScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 16),
                       OutlinedButton(
-                        onPressed: () {},
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => const LoginScreen(),
+                            ),
+                          );
+                        },
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
                           side: const BorderSide(color: Colors.white, width: 2),
@@ -110,11 +121,19 @@ class AuthScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 24),
-                      const Text(
-                        "Don't have an account? Sign up",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
+                      GestureDetector(
+                        onTap: () {
+                          // Navigăm la Register
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => const RegisterScreen(),
+                            ),
+                          );
+                        },
+                        child: const Text(
+                          "Don't have an account? Sign up",
+                          style: TextStyle(color: Colors.white, fontSize: 14),
                         ),
                       ),
                     ],

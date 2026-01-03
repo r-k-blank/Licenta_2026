@@ -1,4 +1,3 @@
-// lib/features/auth/presentation/bloc/auth_bloc.dart
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/repositories/auth_repository.dart';
 import 'auth_event.dart';
@@ -11,22 +10,27 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       : _authRepository = authRepository,
         super(const AuthState.unknown()) {
     
-    // 1. Ascultăm stream-ul de la Firebase (Real-time auth)
+    // 1. Ascultăm stream-ul de la Firebase (Verifică dacă e logat la start)
     on<AuthSubscriptionRequested>(_onSubscriptionRequested);
     
-    // 2. Gestionăm click-ul pe Google Login
+    // 2. Google Login
     on<AuthGoogleLoginPressed>(_onGoogleLoginPressed);
     
-    // 3. Gestionăm Logout
+    // 3. Logout
     on<AuthLogoutPressed>(_onLogoutPressed);
+
+    // 👇 4. ACESTEA LIPSEAU! (Înregistrarea evenimentelor de Email)
+    on<AuthSignUpPressed>(_onSignUpPressed);
+    on<AuthLoginPressed>(_onLoginPressed);
+    on<AuthUpdateProfile>(_onUpdateProfile);
   }
+
+  // --- HANDLERS ---
 
   Future<void> _onSubscriptionRequested(
     AuthSubscriptionRequested event,
     Emitter<AuthState> emit,
   ) async {
-    // Magia BLoC: emit.forEach ascultă stream-ul din Repository
-    // De fiecare dată când Firebase zice "s-a schimbat userul", noi emitem o stare nouă
     await emit.forEach(
       _authRepository.user,
       onData: (user) {
@@ -43,15 +47,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AuthGoogleLoginPressed event,
     Emitter<AuthState> emit,
   ) async {
-    emit(const AuthState.loading()); // Arătăm spinner-ul
+    emit(const AuthState.loading());
     try {
       await _authRepository.signInWithGoogle();
-      // Nu trebuie să emitem "Authenticated" aici manual.
-      // Stream-ul de la _onSubscriptionRequested va detecta schimbarea automat!
     } catch (e) {
       emit(AuthState.error(e.toString()));
-      // Dacă eșuează, revenim la starea de neautentificat după puțin timp
-      emit(const AuthState.unauthenticated()); 
+      emit(const AuthState.unauthenticated());
     }
   }
 
@@ -61,4 +62,59 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     await _authRepository.signOut();
   }
+
+  // 👇 LOGICA PENTRU SIGN UP
+  Future<void> _onSignUpPressed(
+    AuthSignUpPressed event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(const AuthState.loading());
+    try {
+      await _authRepository.signUp(
+        email: event.email,
+        password: event.password,
+        name: event.name,
+      );
+      // Nu emitem "Authenticated" aici, pentru că _onSubscriptionRequested
+      // va simți automat că s-a creat userul și va actualiza starea.
+    } catch (e) {
+      emit(AuthState.error(e.toString()));
+      emit(const AuthState.unauthenticated());
+    }
+  }
+
+  // 👇 LOGICA PENTRU LOGIN
+  Future<void> _onLoginPressed(
+    AuthLoginPressed event,
+    Emitter<AuthState> emit,
+  ) async {
+    emit(const AuthState.loading());
+    try {
+      await _authRepository.logIn(
+        email: event.email,
+        password: event.password,
+      );
+    } catch (e) {
+      emit(AuthState.error(e.toString()));
+      emit(const AuthState.unauthenticated());
+    }
+  }
+
+  Future<void> _onUpdateProfile(
+  AuthUpdateProfile event,
+  Emitter<AuthState> emit,
+) async {
+  // Nu dăm emit(loading) aici ca să nu blocăm tot ecranul, 
+  // dar putem gestiona loading-ul local în ecranul de editare.
+  try {
+    await _authRepository.updateProfile(
+      name: event.name,
+      photoPath: event.photoPath,
+    );
+    // După update, cerem o reîmprospătare a datelor
+    add(AuthSubscriptionRequested());
+  } catch (e) {
+    emit(AuthState.error(e.toString()));
+  }
+}
 }

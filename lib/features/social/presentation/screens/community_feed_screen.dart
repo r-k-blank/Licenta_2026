@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:my_atlas/core/constants/app_colors.dart';
+import 'package:my_atlas/features/social/presentation/screens/search_users_screen.dart';
 
 class CommunityFeedScreen extends StatelessWidget {
   const CommunityFeedScreen({Key? key}) : super(key: key);
@@ -12,14 +13,16 @@ class CommunityFeedScreen extends StatelessWidget {
         'location': 'Santorini, Greece',
         'image': 'https://images.unsplash.com/photo-1613395877344-13d4a8e0d49e',
         'likes': 234,
-        'description': 'The most beautiful sunset I\'ve ever seen! The colors were absolutely magical...',
+        'description':
+            'The most beautiful sunset I\'ve ever seen! The colors were absolutely magical...',
       },
       {
         'user': 'Mike Chen',
         'location': 'Tokyo, Japan',
         'image': 'https://images.unsplash.com/photo-1540959733332-eab4deabeeaf',
         'likes': 189,
-        'description': 'Cherry blossoms in full bloom. Spring in Tokyo is unmatched...',
+        'description':
+            'Cherry blossoms in full bloom. Spring in Tokyo is unmatched...',
       },
     ];
 
@@ -37,7 +40,14 @@ class CommunityFeedScreen extends StatelessWidget {
         actions: [
           IconButton(
             icon: const Icon(Icons.search, color: AppColors.primary),
-            onPressed: () {},
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const SearchUsersScreen(),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -91,10 +101,7 @@ class CommunityFeedScreen extends StatelessWidget {
                 ),
                 AspectRatio(
                   aspectRatio: 4 / 5,
-                  child: Image.network(
-                    post['image'],
-                    fit: BoxFit.cover,
-                  ),
+                  child: Image.network(post['image'], fit: BoxFit.cover),
                 ),
                 Padding(
                   padding: const EdgeInsets.all(12),
@@ -144,10 +151,7 @@ class CommunityFeedScreen extends StatelessWidget {
                   padding: const EdgeInsets.all(12),
                   child: RichText(
                     text: TextSpan(
-                      style: const TextStyle(
-                        color: Colors.black,
-                        fontSize: 14,
-                      ),
+                      style: const TextStyle(color: Colors.black, fontSize: 14),
                       children: [
                         TextSpan(
                           text: '${post['user']} ',
@@ -170,11 +174,7 @@ class CommunityFeedScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Center(
-                    child: Icon(
-                      Icons.map,
-                      size: 40,
-                      color: AppColors.mapWater,
-                    ),
+                    child: Icon(Icons.map, size: 40, color: AppColors.mapWater),
                   ),
                 ),
                 const SizedBox(height: 12),
