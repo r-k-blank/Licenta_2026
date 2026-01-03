@@ -90,4 +90,22 @@ class SocialRepository {
 
     await batch.commit();
   }
+  Stream<int> getFollowersCount(String userId) {
+    return _firestore
+        .collection('users')
+        .doc(userId)
+        .collection('followers')
+        .snapshots()
+        .map((snapshot) => snapshot.docs.length);
+  }
+
+  // Numără pe câți oameni îi urmăresc eu
+  Stream<int> getFollowingCount(String userId) {
+    return _firestore
+        .collection('users')
+        .doc(userId)
+        .collection('following')
+        .snapshots()
+        .map((snapshot) => snapshot.docs.length);
+  }
 }
