@@ -48,8 +48,12 @@ dependencies:
   url_launcher: ^6.3.2
   intl: ^0.20.2
   firebase_storage: ^13.0.5
-  image_picker: ^1.2.1
-
+  http: ^1.1.0
+  image_picker: ^1.0.4
+  path: ^1.8.3
+  timeago: ^3.7.1
+  flutter_dotenv: ^5.1.0
+  
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -102,3 +106,10 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+  # The following line ensures that the Material Icons font is
+  # included with your application, so that you can use the icons in
+
+  # 👇 ADAUGĂ ACESTE LINII AICI (atenție la spațiere/indentare!):
+  assets:
+    - .env

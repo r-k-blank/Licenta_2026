@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:my_atlas/features/social/data/repositories/user_repository.dart';
 import '../../../../core/constants/app_colors.dart';
-import '../../data/repositories/social_repository.dart';
 import '../bloc/search_bloc.dart';
 import 'public_profile_screen.dart'; // Vom crea asta la pasul urmator
 
@@ -13,7 +13,7 @@ class SearchUsersScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (context) => SearchBloc(
-        socialRepository: context.read<SocialRepository>(),
+        userRepository: context.read<UserRepository>(),
       ),
       child: const _SearchView(),
     );

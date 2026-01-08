@@ -5,7 +5,6 @@ import 'package:my_atlas/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:my_atlas/features/auth/presentation/bloc/auth_event.dart';
 import 'package:my_atlas/features/auth/presentation/screens/login_screen.dart';
 import 'package:my_atlas/features/auth/presentation/screens/register_screen.dart';
-import 'package:my_atlas/navigation/main_navigation.dart';
 
 class AuthScreen extends StatelessWidget {
   const AuthScreen({Key? key}) : super(key: key);

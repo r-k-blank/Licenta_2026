@@ -1,11 +1,12 @@
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:google_sign_in/google_sign_in.dart' as gsi;
 import '../../domain/entities/auth_user.dart';
 import '../../domain/repositories/auth_repository.dart';
-import '../models/user_model.dart';
-import 'dart:io'; // Pentru File
-import 'package:firebase_storage/firebase_storage.dart'; // Pentru Storage
+
+import '../../../../core/services/cloudinary_service.dart';
 
 class AuthRepositoryImpl implements AuthRepository {
   final firebase_auth.FirebaseAuth _firebaseAuth;
@@ -16,9 +17,9 @@ class AuthRepositoryImpl implements AuthRepository {
     firebase_auth.FirebaseAuth? firebaseAuth,
     gsi.GoogleSignIn? googleSignIn,
     FirebaseFirestore? firestore,
-  })  : _firebaseAuth = firebaseAuth ?? firebase_auth.FirebaseAuth.instance,
-        _googleSignIn = googleSignIn ?? gsi.GoogleSignIn(),
-        _firestore = firestore ?? FirebaseFirestore.instance;
+  }) : _firebaseAuth = firebaseAuth ?? firebase_auth.FirebaseAuth.instance,
+       _googleSignIn = googleSignIn ?? gsi.GoogleSignIn(),
+       _firestore = firestore ?? FirebaseFirestore.instance;
 
   AuthUser _mapFirebaseUser(firebase_auth.User? user) {
     if (user == null) return AuthUser.empty;
@@ -45,20 +46,23 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<AuthUser> signInWithGoogle() async {
     try {
       final gsi.GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
-      
+
       if (googleUser == null) {
-        return AuthUser.empty; 
+        return AuthUser.empty;
       }
 
-      final gsi.GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+      final gsi.GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
 
-      final firebase_auth.AuthCredential credential = 
-        firebase_auth.GoogleAuthProvider.credential(
-          accessToken: googleAuth.accessToken,
-          idToken: googleAuth.idToken,
-        );
+      final firebase_auth.AuthCredential credential =
+          firebase_auth.GoogleAuthProvider.credential(
+            accessToken: googleAuth.accessToken,
+            idToken: googleAuth.idToken,
+          );
 
-      final userCredential = await _firebaseAuth.signInWithCredential(credential);
+      final userCredential = await _firebaseAuth.signInWithCredential(
+        credential,
+      );
       final user = userCredential.user;
 
       if (user != null) {
@@ -87,16 +91,16 @@ class AuthRepositoryImpl implements AuthRepository {
         email: email,
         password: password,
       );
-      
+
       final firebaseUser = userCredential.user;
 
       if (firebaseUser != null) {
         // 2. Actualizăm profilul Auth (ca să aibă nume și acolo)
         await firebaseUser.updateDisplayName(name);
-        
+
         // 3. Salvăm în Firestore folosind parametrul 'explicitName'
         await _saveUserDataToFirestore(firebaseUser, explicitName: name);
-        
+
         // Returnăm userul mapat (dar facem refresh ca să prindă numele nou)
         await firebaseUser.reload();
         return _mapFirebaseUser(_firebaseAuth.currentUser);
@@ -110,13 +114,13 @@ class AuthRepositoryImpl implements AuthRepository {
   // --- EMAIL LOGIN (NOU) ---
   @override
   Future<AuthUser> logIn({
-    required String email, 
-    required String password
+    required String email,
+    required String password,
   }) async {
     try {
       final userCredential = await _firebaseAuth.signInWithEmailAndPassword(
-        email: email, 
-        password: password
+        email: email,
+        password: password,
       );
       return _mapFirebaseUser(userCredential.user);
     } catch (e) {
@@ -126,19 +130,19 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<void> signOut() async {
-    await Future.wait([
-      _googleSignIn.signOut(),
-      _firebaseAuth.signOut(),
-    ]);
+    await Future.wait([_googleSignIn.signOut(), _firebaseAuth.signOut()]);
   }
 
   // --- FUNCȚIA DE SALVARE (UNIFICATĂ) ---
   // Acum acceptă un parametru opțional {explicitName}
   // --- FUNCȚIA DE SALVARE INTELIGENTĂ ---
-  Future<void> _saveUserDataToFirestore(firebase_auth.User user, {String? explicitName}) async {
+  Future<void> _saveUserDataToFirestore(
+    firebase_auth.User user, {
+    String? explicitName,
+  }) async {
     // 1. Facem referință la locul din baza de date
     final docRef = _firestore.collection('users').doc(user.uid);
-    
+
     // 2. Citim ce e acum acolo
     final docSnapshot = await docRef.get();
 
@@ -154,7 +158,8 @@ class AuthRepositoryImpl implements AuthRepository {
     // (Asta protejează nickname-ul custom dacă utilizatorul și l-a schimbat deja)
     if (explicitName != null) {
       dataToSave['name'] = explicitName;
-    } else if (!docSnapshot.exists || !docSnapshot.data()!.containsKey('name')) {
+    } else if (!docSnapshot.exists ||
+        !docSnapshot.data()!.containsKey('name')) {
       dataToSave['name'] = user.displayName ?? 'Explorer';
     }
 
@@ -170,54 +175,76 @@ class AuthRepositoryImpl implements AuthRepository {
     // 6. Salvăm (facem merge ca să nu ștergem alte câmpuri)
     await docRef.set(dataToSave, SetOptions(merge: true));
   }
+
   @override
   Future<void> updateProfile({String? name, String? photoPath}) async {
     final user = _firebaseAuth.currentUser;
-    if (user == null) {
-       print("LOG: 🛑 User e null! Nu pot face update.");
-       return;
-    }
+    if (user == null) return;
 
-    print("LOG: 1. Start Update. Name: $name, Are Poza: ${photoPath != null}");
+    final cloudinary = CloudinaryService();
+    String? finalPhotoUrl;
 
     try {
-      // 1. Încercăm întâi actualizarea numelui în Auth (Google Auth)
-      if (name != null) {
-        print("LOG: 1.5. Încerc updateDisplayName...");
-        // AICI CRED CĂ SE BLOCHEAZĂ din cauza DEVELOPER_ERROR
-        await user.updateDisplayName(name); 
-        print("LOG: 1.6. updateDisplayName reușit!");
+      // 1. Dacă avem un path de fișier local, îl urcăm pe Cloudinary
+      if (photoPath != null && !photoPath.startsWith('http')) {
+        print("LOG: ☁️ Încep upload-ul pe Cloudinary...");
+        finalPhotoUrl = await cloudinary.uploadImage(File(photoPath));
+      } else {
+        finalPhotoUrl =
+            photoPath; // Păstrăm url-ul vechi dacă nu am ales poză nouă
       }
 
       // 2. Pregătim datele pentru Firestore
       final updateData = <String, dynamic>{};
-      
       if (name != null) updateData['name'] = name;
-      
-      if (photoPath != null) {
-        print("LOG: 2. Procesez poza Base64...");
-        updateData['photoUrl'] = photoPath; 
-      }
+      if (finalPhotoUrl != null) updateData['photoUrl'] = finalPhotoUrl;
 
-      print("LOG: 3. Încerc scrierea în Firestore...");
-
+      // 3. Salvăm în Firestore (link-ul, nu Base64!)
       if (updateData.isNotEmpty) {
-        await _firestore.collection('users').doc(user.uid).set(
-          updateData, 
-          SetOptions(merge: true)
-        );
-        print("LOG: 4. Scriere în Firestore reușită!");
-      } else {
-        print("LOG: ⚠️ Nu am avut date de scris în Firestore.");
+        await _firestore
+            .collection('users')
+            .doc(user.uid)
+            .set(updateData, SetOptions(merge: true));
+        print("LOG: ✅ Firestore actualizat cu link-ul Cloudinary");
       }
 
-      print("LOG: 5. Fac reload la user...");
+      if (name != null) await user.updateDisplayName(name);
+      if (finalPhotoUrl != null) await user.updatePhotoURL(finalPhotoUrl);
+
       await user.reload();
-      print("LOG: ✅ GATA! Totul e ok.");
-      
     } catch (e) {
-      print("LOG: ❌ EROARE CRITICĂ: $e");
-      // Nu dăm throw, doar printăm ca să nu crape UI-ul
+      print("LOG: ❌ Eroare la updateProfile: $e");
     }
+  }
+
+  Future<void> setPrivacy(bool isPrivate) async {
+    final user = _firebaseAuth.currentUser;
+    if (user == null) return;
+
+    // 1. Actualizăm Profilul Utilizatorului
+    await _firestore.collection('users').doc(user.uid).update({
+      'isPrivate': isPrivate,
+    });
+
+    // 2. Sincronizăm TOATE postările anterioare (Batch Update)
+    // Căutăm toate postările acestui user
+    final userPostsSnapshot = await _firestore
+        .collection('posts')
+        .where('userId', isEqualTo: user.uid)
+        .get();
+
+    // Firestore permite operațiuni "Batch" (în calup) pentru eficiență
+    // Nota: Un batch are limita de 500 operațiuni. Pentru licență e suficient.
+    // Dacă ai avea mii de postări, s-ar face cu un loop.
+    WriteBatch batch = _firestore.batch();
+
+    for (var doc in userPostsSnapshot.docs) {
+      batch.update(doc.reference, {'isPrivate': isPrivate});
+    }
+
+    await batch.commit();
+    print(
+      "✅ Privacy updated for User and ${userPostsSnapshot.docs.length} Posts.",
+    );
   }
 }

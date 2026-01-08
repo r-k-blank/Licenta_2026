@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:flutter_map/flutter_map.dart';
+import '../../../../core/services/routing_service.dart';
+import 'location_picker_screen.dart';
+
 import '../../../../core/constants/app_colors.dart';
-import '../../data/repositories/trip_repository_impl.dart';
+import '../../domain/repositories/trip_repository.dart'; // Import corect
 import '../../domain/entities/trip.dart';
 import '../../domain/entities/activity.dart';
+
+import 'explore_region_screen.dart';
 
 class TripDetailScreen extends StatelessWidget {
   final Trip trip;
@@ -14,13 +21,48 @@ class TripDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: Text(
             trip.title,
-            style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold),
+            style: const TextStyle(
+              color: AppColors.primary,
+              fontWeight: FontWeight.bold,
+            ),
           ),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 8.0),
+              child: TextButton.icon(
+                icon: const Icon(
+                  Icons.travel_explore,
+                  color: AppColors.secondary,
+                ),
+                label: const Text(
+                  "Explore",
+                  style: TextStyle(
+                    color: AppColors.secondary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  backgroundColor: AppColors.secondary.withOpacity(0.1),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => ExploreRegionScreen(trip: trip),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
           backgroundColor: Colors.white,
           elevation: 0,
           iconTheme: const IconThemeData(color: AppColors.primary),
@@ -28,18 +70,22 @@ class TripDetailScreen extends StatelessWidget {
             labelColor: AppColors.secondary,
             unselectedLabelColor: Colors.grey,
             indicatorColor: AppColors.secondary,
+            isScrollable: true,
             tabs: [
               Tab(text: 'Itinerary'),
+              Tab(text: 'Map'),
               Tab(text: 'Budget & AI'),
               Tab(text: 'Packing'),
             ],
           ),
         ),
         body: TabBarView(
+          physics: const NeverScrollableScrollPhysics(),
           children: [
             _buildItineraryTab(context),
-            const Center(child: Text("AI Budget Coming Soon")), // Placeholder
-            const Center(child: Text("Packing List Coming Soon")), // Placeholder
+            _buildMapTab(context),
+            const Center(child: Text("AI Budget Coming Soon")),
+            const Center(child: Text("Packing List Coming Soon")),
           ],
         ),
         floatingActionButton: FloatingActionButton(
@@ -51,7 +97,6 @@ class TripDetailScreen extends StatelessWidget {
     );
   }
 
-  // --- TAB 1: ITINERARIUL REAL ---
   Widget _buildItineraryTab(BuildContext context) {
     final repo = context.read<TripRepository>();
 
@@ -61,7 +106,7 @@ class TripDetailScreen extends StatelessWidget {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
-        
+
         if (!snapshot.hasData || snapshot.data!.isEmpty) {
           return Center(
             child: Column(
@@ -88,7 +133,6 @@ class TripDetailScreen extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Ora
                   SizedBox(
                     width: 60,
                     child: Text(
@@ -100,7 +144,6 @@ class TripDetailScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-                  // Linia verticală + Bulina
                   Column(
                     children: [
                       Container(
@@ -130,36 +173,78 @@ class TripDetailScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(width: 16),
-                  // Cardul cu Detalii
+                  const SizedBox(width: 16),
                   Expanded(
-                    child: Dismissible( // Slide to delete
-                      key: Key(item.id),
-                      direction: DismissDirection.endToStart,
-                      background: Container(color: Colors.red),
-                      onDismissed: (_) {
-                        repo.deleteActivity(trip.id, item.id);
-                      },
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 24),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 10,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Text(
-                          item.title,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
+                    child: Container(
+                      // Am scos Dismissible temporar pentru simplitate, sau îl poți păstra
+                      margin: const EdgeInsets.only(bottom: 24),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.05),
+                            blurRadius: 10,
                           ),
-                        ),
+                        ],
+                      ),
+                      child: Row(
+                        // Folosim Row ca să punem textul și butonul de ștergere
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.title,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                if (item.latitude != 0 && item.longitude != 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.location_on,
+                                          size: 12,
+                                          color: Colors.grey,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          "Location set",
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.grey[600],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          // 🗑️ BUTON DE ȘTERGERE EXPLICIT
+                          IconButton(
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: Colors.red,
+                            ),
+                            onPressed: () {
+                              // Confirmare simplă (opțional) sau ștergere directă
+                              repo.deleteActivity(trip.id, item.id);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text("Activity removed"),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -172,118 +257,319 @@ class TripDetailScreen extends StatelessWidget {
     );
   }
 
-  // Helper pentru iconițe
+  Widget _buildMapTab(BuildContext context) {
+    final repo = context.read<TripRepository>();
+    final routingService = RoutingService();
+
+    return StreamBuilder<List<Activity>>(
+      stream: repo.getActivities(trip.id),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || snapshot.data!.isEmpty) {
+          return const Center(
+            child: Text("Add activities with locations to see the route."),
+          );
+        }
+
+        final activities = snapshot.data!;
+        final points = activities
+            .where((a) => a.latitude != 0 && a.longitude != 0)
+            .map((a) => LatLng(a.latitude, a.longitude))
+            .toList();
+
+        if (points.isEmpty) {
+          return const Center(
+            child: Text("No locations set for activities yet."),
+          );
+        }
+
+        return FutureBuilder<List<LatLng>>(
+          future: routingService.getRoute(points),
+          builder: (context, routeSnapshot) {
+            final routePoints = routeSnapshot.data ?? [];
+
+            return FlutterMap(
+              options: MapOptions(
+                initialCenter: points.first,
+                initialZoom: 10.0,
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.r_k_blank.my_atlas',
+                ),
+                if (routePoints.isNotEmpty)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: routePoints,
+                        strokeWidth: 4.0,
+                        color: Colors.blue,
+                      ),
+                    ],
+                  ),
+                MarkerLayer(
+                  markers: activities.where((a) => a.latitude != 0).map((
+                    activity,
+                  ) {
+                    return Marker(
+                      point: LatLng(activity.latitude, activity.longitude),
+                      width: 40,
+                      height: 40,
+                      child: const Icon(
+                        Icons.location_on,
+                        color: Colors.red,
+                        size: 40,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   IconData _getIconForType(String type) {
     switch (type) {
-      case 'food': return Icons.restaurant;
-      case 'museum': return Icons.museum;
-      case 'transport': return Icons.directions_bus;
-      default: return Icons.place;
+      case 'food':
+        return Icons.restaurant;
+      case 'museum':
+        return Icons.museum;
+      case 'transport':
+        return Icons.directions_bus;
+      default:
+        return Icons.place;
     }
   }
 
-  // --- FORMULARUL DE ADĂUGARE ---
+  // --- MODAL CU 2 TAB-URI: MANUAL & WISHLIST ---
   void _showAddActivityDialog(BuildContext context) {
-    final titleController = TextEditingController();
-    TimeOfDay selectedTime = TimeOfDay.now();
-    String selectedType = 'other';
-
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-          left: 20,
-          right: 20,
-          top: 20,
-        ),
-        child: StatefulBuilder(
-          builder: (context, setState) => Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Add Activity',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-              TextField(
-                controller: titleController,
-                decoration: const InputDecoration(
-                  labelText: 'Activity Name',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.edit),
+      builder: (ctx) {
+        return DefaultTabController(
+          length: 2,
+          child: Container(
+            height: MediaQuery.of(context).size.height * 0.7,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                const TabBar(
+                  labelColor: AppColors.primary,
+                  indicatorColor: AppColors.secondary,
+                  tabs: [
+                    Tab(text: "Manual"),
+                    Tab(text: "From Wishlist ❤️"),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: ListTile(
-                      title: Text("Time: ${selectedTime.format(context)}"),
-                      leading: const Icon(Icons.access_time),
-                      onTap: () async {
-                        final picked = await showTimePicker(
-                          context: context,
-                          initialTime: selectedTime,
-                        );
-                        if (picked != null) {
-                          setState(() => selectedTime = picked);
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  // Dropdown simplu pentru tip
-                  DropdownButton<String>(
-                    value: selectedType,
-                    items: const [
-                      DropdownMenuItem(value: 'other', child: Icon(Icons.place)),
-                      DropdownMenuItem(value: 'food', child: Icon(Icons.restaurant)),
-                      DropdownMenuItem(value: 'museum', child: Icon(Icons.museum)),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      // TAB 1: FORMULAR MANUAL
+                      _buildManualForm(ctx, context),
+
+                      // TAB 2: LISTA DE DORINȚE
+                      _buildWishlistSelector(ctx, context),
                     ],
-                    onChanged: (val) => setState(() => selectedType = val!),
                   ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.secondary,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
                 ),
-                onPressed: () {
-                  if (titleController.text.isNotEmpty) {
-                    final now = DateTime.now();
-                    final activityDate = DateTime(
-                      now.year, now.month, now.day, 
-                      selectedTime.hour, selectedTime.minute
-                    );
-
-                    final activity = Activity(
-                      id: '', // Auto-gen
-                      title: titleController.text,
-                      time: activityDate,
-                      type: selectedType,
-                    );
-
-                    // Adăugăm direct prin Repository
-                    context.read<TripRepository>().addActivity(trip.id, activity);
-                    
-                    Navigator.pop(ctx);
-                  }
-                },
-                child: const Text('Add to Itinerary', style: TextStyle(color: Colors.white)),
-              ),
-            ],
+              ],
+            ),
           ),
+        );
+      },
+    );
+  }
+
+  Widget _buildManualForm(BuildContext ctx, BuildContext mainContext) {
+    final titleController = TextEditingController();
+    TimeOfDay selectedTime = TimeOfDay.now();
+    String selectedType = 'other';
+    LatLng? pickedLocation;
+
+    return StatefulBuilder(
+      builder: (context, setState) => SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 20),
+            TextField(
+              controller: titleController,
+              decoration: const InputDecoration(
+                labelText: 'Activity Name',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.edit),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text("Time: ${selectedTime.format(context)}"),
+                    leading: const Icon(Icons.access_time),
+                    onTap: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: selectedTime,
+                      );
+                      if (picked != null) {
+                        setState(() => selectedTime = picked);
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                DropdownButton<String>(
+                  value: selectedType,
+                  items: const [
+                    DropdownMenuItem(value: 'other', child: Icon(Icons.place)),
+                    DropdownMenuItem(
+                      value: 'food',
+                      child: Icon(Icons.restaurant),
+                    ),
+                    DropdownMenuItem(
+                      value: 'museum',
+                      child: Icon(Icons.museum),
+                    ),
+                  ],
+                  onChanged: (val) => setState(() => selectedType = val!),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.map,
+                color: pickedLocation == null ? Colors.grey : AppColors.success,
+              ),
+              title: Text(
+                pickedLocation == null
+                    ? "Pick Location on Map"
+                    : "Location Selected ✅",
+                style: TextStyle(
+                  color: pickedLocation == null
+                      ? Colors.black
+                      : AppColors.success,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+              onTap: () async {
+                final result = await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const LocationPickerScreen(),
+                  ),
+                );
+                if (result != null && result is LatLng) {
+                  setState(() => pickedLocation = result);
+                }
+              },
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.secondary,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+              ),
+              onPressed: () {
+                if (titleController.text.isNotEmpty) {
+                  final now = DateTime.now();
+                  final activityDate = DateTime(
+                    now.year,
+                    now.month,
+                    now.day,
+                    selectedTime.hour,
+                    selectedTime.minute,
+                  );
+
+                  final activity = Activity(
+                    id: '',
+                    title: titleController.text,
+                    time: activityDate,
+                    type: selectedType,
+                    latitude: pickedLocation?.latitude ?? 0.0,
+                    longitude: pickedLocation?.longitude ?? 0.0,
+                  );
+
+                  mainContext.read<TripRepository>().addActivity(
+                    trip.id,
+                    activity,
+                  );
+                  Navigator.pop(ctx);
+                }
+              },
+              child: const Text(
+                'Add Activity',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _buildWishlistSelector(BuildContext ctx, BuildContext mainContext) {
+    return StreamBuilder<List<Activity>>(
+      stream: mainContext.read<TripRepository>().getWishlist(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || snapshot.data!.isEmpty) {
+          return const Center(child: Text("Your wishlist is empty."));
+        }
+
+        final wishlist = snapshot.data!;
+
+        return ListView.builder(
+          itemCount: wishlist.length,
+          itemBuilder: (context, index) {
+            final item = wishlist[index];
+            return ListTile(
+              leading: const Icon(Icons.bookmark, color: Colors.red),
+              title: Text(
+                item.title,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(item.type),
+              trailing: IconButton(
+                icon: const Icon(Icons.add_circle, color: AppColors.success),
+                onPressed: () {
+                  // Adăugăm item-ul din wishlist în excursie
+                  final activity = Activity(
+                    id: '', // ID nou
+                    title: item.title,
+                    time:
+                        DateTime.now(), // Ora curentă (userul o poate edita apoi teoretic)
+                    type: item.type,
+                    latitude: item.latitude,
+                    longitude: item.longitude,
+                  );
+
+                  mainContext.read<TripRepository>().addActivity(
+                    trip.id,
+                    activity,
+                  );
+                  Navigator.pop(ctx);
+
+                  ScaffoldMessenger.of(mainContext).showSnackBar(
+                    SnackBar(content: Text("Added ${item.title} to trip!")),
+                  );
+                },
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

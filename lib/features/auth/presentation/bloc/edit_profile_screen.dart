@@ -25,7 +25,6 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileScreenState extends State<EditProfileScreen> {
   late TextEditingController _nameController;
   File? _selectedImage;
-  String? _base64Image;
   bool _isUploading = false;
 
   @override
@@ -36,48 +35,42 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _pickImage() async {
-    final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 500,
-      maxHeight: 500,
-      imageQuality: 50,
-    );
+  final picker = ImagePicker();
+  final pickedFile = await picker.pickImage(
+    source: ImageSource.gallery,
+    maxWidth: 800, // Mai bine pentru Cloudinary
+    imageQuality: 70,
+  );
 
-    if (pickedFile != null) {
-      final file = File(pickedFile.path);
-      final bytes = await file.readAsBytes();
-      final base64String = base64Encode(bytes);
-
-      setState(() {
-        _selectedImage = file;
-        _base64Image = base64String;
-      });
-    }
+  if (pickedFile != null) {
+    setState(() {
+      _selectedImage = File(pickedFile.path);
+    });
   }
+}
 
   Future<void> _saveProfile() async {
-    setState(() => _isUploading = true);
+  setState(() => _isUploading = true);
 
-    try {
-      context.read<AuthBloc>().add(
-        AuthUpdateProfile(
-          name: _nameController.text,
-          photoPath: _base64Image,
-        ),
-      );
+  try {
+    context.read<AuthBloc>().add(
+      AuthUpdateProfile(
+        name: _nameController.text,
+        // Trimitem CALEA către fișierul local, Repository-ul se va ocupa de upload
+        photoPath: _selectedImage?.path, 
+      ),
+    );
 
-      await Future.delayed(const Duration(seconds: 2));
+    // Așteptăm puțin să se facă upload-ul (în BLoC ar fi mai bine, dar păstrăm structura ta)
+    await Future.delayed(const Duration(seconds: 3));
 
-      if (mounted) {
-        Navigator.pop(context);
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e")));
-    } finally {
-      if (mounted) setState(() => _isUploading = false);
-    }
+    if (mounted) Navigator.pop(context);
+  } catch (e) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Error: $e")));
+  } finally {
+    if (mounted) setState(() => _isUploading = false);
   }
+}
 
   @override
   Widget build(BuildContext context) {

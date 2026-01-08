@@ -1,0 +1,61 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import '../../../../core/constants/app_colors.dart';
+
+class LocationPickerScreen extends StatefulWidget {
+  const LocationPickerScreen({super.key});
+
+  @override
+  State<LocationPickerScreen> createState() => _LocationPickerScreenState();
+}
+
+class _LocationPickerScreenState extends State<LocationPickerScreen> {
+  // Pornim cu harta pe Europa (sau ultima locație)
+  LatLng _pickedLocation = const LatLng(48.8566, 2.3522); // Paris default
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("Pick Location"),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.check, color: AppColors.secondary),
+            onPressed: () {
+              // Returnăm locația aleasă către ecranul anterior
+              Navigator.pop(context, _pickedLocation);
+            },
+          )
+        ],
+      ),
+      body: FlutterMap(
+        options: MapOptions(
+          initialCenter: _pickedLocation,
+          initialZoom: 5.0,
+          onTap: (tapPosition, point) {
+            setState(() {
+              _pickedLocation = point;
+            });
+          },
+        ),
+        children: [
+          TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'com.r_k_blank.my_atlas',
+          ),
+          MarkerLayer(
+            markers: [
+              Marker(
+                point: _pickedLocation,
+                width: 50,
+                height: 50,
+                child: const Icon(Icons.location_pin, color: Colors.red, size: 40),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

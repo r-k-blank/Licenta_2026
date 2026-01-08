@@ -1,5 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../data/repositories/trip_repository_impl.dart';
+import 'package:my_atlas/features/trips/domain/repositories/trip_repository.dart';
 import 'trip_event.dart';
 import 'trip_state.dart';
 

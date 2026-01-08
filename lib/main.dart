@@ -1,29 +1,49 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:firebase_core/firebase_core.dart'; 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:my_atlas/features/social/data/repositories/notification_repository.dart';
+import 'package:my_atlas/features/social/data/repositories/post_repository.dart';
+import 'package:my_atlas/features/social/data/repositories/user_repository.dart';
+import 'package:my_atlas/features/social/presentation/bloc/search_bloc.dart';
+import 'package:my_atlas/features/trips/domain/repositories/trip_repository.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+
 import 'core/constants/app_colors.dart';
+
+// --- IMPORTS REPOSITORIES ---
 import 'features/auth/data/repositories/auth_repository_impl.dart';
 import 'features/auth/domain/repositories/auth_repository.dart';
+import 'features/trips/data/repositories/trip_repository_impl.dart';
+
+// --- IMPORTS BLOCS ---
 import 'features/auth/presentation/bloc/auth_bloc.dart';
 import 'features/auth/presentation/bloc/auth_event.dart';
 import 'features/auth/presentation/bloc/auth_state.dart';
+import 'features/social/presentation/bloc/social_bloc.dart';
+import 'features/social/presentation/bloc/social_event.dart';
+import 'features/trips/presentation/bloc/trip_bloc.dart';
+import 'features/trips/presentation/bloc/trip_event.dart';
+
+// 👇 IMPORTUL NOU (LIPSEA)
+import 'features/discover/presentation/bloc/discover_bloc.dart';
+
 import 'features/auth/presentation/screens/auth_screen.dart';
-import 'navigation/main_navigation.dart'; 
-import 'features/trips/data/repositories/trip_repository_impl.dart'; // Import
-import 'features/trips/presentation/bloc/trip_bloc.dart'; // Import
-import 'features/trips/presentation/bloc/trip_event.dart'; // Import
-import 'features/social/data/repositories/social_repository.dart';
+import 'navigation/main_navigation.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
   await Firebase.initializeApp();
+  await dotenv.load(fileName: ".env");
 
-  SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-  ]);
-  
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: true,
+    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+  );
+
+  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+
   runApp(const AtlasApp());
 }
 
@@ -32,26 +52,40 @@ class AtlasApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-     return MultiRepositoryProvider(
+    return MultiRepositoryProvider(
       providers: [
         RepositoryProvider<AuthRepository>(create: (_) => AuthRepositoryImpl()),
-        // 👇 1. Adăugăm TripRepository
         RepositoryProvider<TripRepository>(create: (_) => TripRepositoryImpl()),
-        RepositoryProvider<SocialRepository>(create: (_) => SocialRepository()),
+        RepositoryProvider<PostRepository>(create: (_) => PostRepository()),
+        RepositoryProvider<UserRepository>(create: (_) => UserRepository()),
+        RepositoryProvider<NotificationRepository>(
+          create: (_) => NotificationRepository(),
+        ),
       ],
       child: MultiBlocProvider(
         providers: [
           BlocProvider<AuthBloc>(
-            create: (context) => AuthBloc(
-              authRepository: context.read<AuthRepository>(),
-            )..add(AuthSubscriptionRequested()),
+            create: (context) =>
+                AuthBloc(authRepository: context.read<AuthRepository>())
+                  ..add(AuthSubscriptionRequested()),
           ),
-          // 👇 2. Adăugăm TripBloc
           BlocProvider<TripBloc>(
-            create: (context) => TripBloc(
-              tripRepository: context.read<TripRepository>(),
-            )..add(LoadTrips()), // Îi zicem să încarce lista imediat ce pornește
+            create: (context) =>
+                TripBloc(tripRepository: context.read<TripRepository>())
+                  ..add(LoadTrips()),
           ),
+          // 👇 UPDATE SOCIAL BLOC
+          BlocProvider<SocialBloc>(
+            create: (context) =>
+                SocialBloc(repository: context.read<PostRepository>())
+                  ..add(LoadFeed()),
+          ),
+          // 👇 UPDATE SEARCH BLOC
+          BlocProvider<SearchBloc>(
+            create: (context) =>
+                SearchBloc(userRepository: context.read<UserRepository>()),
+          ),
+          BlocProvider<DiscoverBloc>(create: (context) => DiscoverBloc()),
         ],
         child: MaterialApp(
           title: 'ATLAS',
@@ -68,7 +102,6 @@ class AtlasApp extends StatelessWidget {
             ),
             useMaterial3: true,
           ),
-          // Folosim Wrapper-ul pentru a decide pagina
           home: const AuthWrapper(),
         ),
       ),
@@ -81,13 +114,11 @@ class AuthWrapper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Ascultăm starea autentificării
     final authStatus = context.select((AuthBloc bloc) => bloc.state.status);
 
     if (authStatus == AuthStatus.authenticated) {
       return const MainNavigation();
     }
-    
     return const AuthScreen();
   }
 }

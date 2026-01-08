@@ -1,6 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:my_atlas/features/social/data/repositories/user_repository.dart';
 import '../../../auth/domain/entities/auth_user.dart';
-import '../../data/repositories/social_repository.dart';
 
 // --- EVENTS ---
 abstract class SearchEvent {}
@@ -24,10 +24,10 @@ class SearchError extends SearchState {
 
 // --- BLOC ---
 class SearchBloc extends Bloc<SearchEvent, SearchState> {
-  final SocialRepository _socialRepository;
+  final UserRepository _userRepository;
 
-  SearchBloc({required SocialRepository socialRepository})
-      : _socialRepository = socialRepository,
+  SearchBloc({required UserRepository userRepository})
+      : _userRepository = userRepository,
         super(SearchInitial()) {
     
     on<SearchQueryChanged>((event, emit) async {
@@ -38,7 +38,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
 
       emit(SearchLoading());
       try {
-        final users = await _socialRepository.searchUsers(event.query);
+        final users = await _userRepository.searchUsers(event.query);
         emit(SearchLoaded(users));
       } catch (e) {
         emit(SearchError(e.toString()));
