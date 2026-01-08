@@ -1,113 +1,93 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:flutter_map/flutter_map.dart';
-import '../../data/datasources/opentripmap_service.dart'; // Păstrăm DOAR pentru conturul țărilor (Nominatim)
-import '../../data/datasources/mapbox_service.dart';      // Folosim pentru locuri
+import 'package:rxdart/rxdart.dart';
+
+import '../../domain/repositories/map_repository.dart';
 import 'discover_event.dart';
 import 'discover_state.dart';
 
 class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
-  final OpenTripMapService _otmService; // Doar pentru țări
-  final MapboxService _mapboxService;   // Pentru locuri și search
+  final MapRepository _mapRepository;
+  LatLng? _lastFetchCenter;
 
-  DiscoverBloc() 
-      : _otmService = OpenTripMapService(),
-        _mapboxService = MapboxService(),
-        super(DiscoverInitial()) {
+  DiscoverBloc({required MapRepository mapRepository})
+      : _mapRepository = mapRepository,
+        super(const DiscoverInitial()) {
     
-    // 1. CLICK PE HARTĂ (SELECTARE ȚARĂ) - Rămâne neschimbat, e bun
-    on<DiscoverMapClicked>((event, emit) async {
-      if (event.zoom < 9) { // Am scăzut puțin pragul
-        emit(DiscoverLoading());
-        
-        // Folosim OTM Service (care cheamă Nominatim) pentru contur
-        final countryData = await _otmService.getCountryDetails(event.lat, event.lon);
-        
-        if (countryData != null) {
-          final List<LatLng> borderPoints = _parseGeoJson(countryData['geometry']);
-          final bbox = countryData['bbox'];
-          final bounds = LatLngBounds(
-            LatLng(double.parse(bbox[0]), double.parse(bbox[2])),
-            LatLng(double.parse(bbox[1]), double.parse(bbox[3])),
-          );
-
-          emit(DiscoverLoaded(
-            const [], 
-            selectedCountryName: countryData['name'],
-            countryBorderPoints: borderPoints,
-            countryBounds: bounds,
-          ));
-        } else {
-          emit(DiscoverError("No country found here."));
-        }
-      } 
-    });
-
-    // 2. MIȘCARE HARTĂ -> ÎNCĂRCARE LOCURI (FOLOSIM MAPBOX ACUM)
-    on<DiscoverMapMoved>((event, emit) async {
-       // Dacă zoom e decent
-       if (event.zoom >= 10) {
-         final currentState = state;
-         List<LatLng> currentBorders = [];
-         String? currentName;
-         
-         if (currentState is DiscoverLoaded) {
-           currentBorders = currentState.countryBorderPoints;
-           currentName = currentState.selectedCountryName;
-         }
-
-         try {
-           // 👇 SCHIMBARE: Folosim Mapbox aici
-           final places = await _mapboxService.getPlacesAround(event.lat, event.lon);
-           
-           emit(DiscoverLoaded(
-             places,
-             selectedCountryName: currentName,
-             countryBorderPoints: currentBorders,
-           ));
-         } catch (e) {
-           print("Eroare Mapbox Places: $e");
-         }
-       }
-    });
-
-    // 3. SEARCH (Rămâne pe Mapbox)
-    on<DiscoverSearchRequested>((event, emit) async {
-      emit(DiscoverLoading());
-      try {
-        final coords = await _mapboxService.getCityCoordinates(event.query);
-        if (coords != null) {
-          final lat = coords['lat']!;
-          final lon = coords['lon']!;
-          
-          // Imediat ce găsim orașul, căutăm și locuri acolo
-          final places = await _mapboxService.getPlacesAround(lat, lon);
-          
-          emit(DiscoverLoaded(
-            places, 
-            moveToLocation: LatLng(lat, lon),
-            moveToZoom: 14.0
-          ));
-        } else {
-          emit(DiscoverError("Location not found"));
-        }
-      } catch (e) {
-        emit(DiscoverError("Search failed: $e"));
+    // UI Update rapid
+    on<MapCameraMoved>((event, emit) {
+      if (state is DiscoverLoaded) {
+        emit((state as DiscoverLoaded).copyWith(
+          zoom: event.zoom,
+          bounds: event.bounds,
+          moveToLocation: null, // Resetăm comanda de move
+        ));
       }
     });
+
+    // API Call cu Debounce
+    on<MapCameraIdle>(
+      _onMapIdle,
+      transformer: (events, mapper) => events
+          .debounceTime(const Duration(milliseconds: 500))
+          .asyncExpand(mapper),
+    );
+
+    // Search
+    on<MapSearchRequested>(_onSearchRequested);
   }
 
-  List<LatLng> _parseGeoJson(dynamic geometry) {
-    List<LatLng> points = [];
+  Future<void> _onMapIdle(MapCameraIdle event, Emitter<DiscoverState> emit) async {
+    final currentCenter = event.bounds.center;
+
+    // --- ANTI-SPAM LOGIC ---
+    if (_lastFetchCenter != null) {
+      final distance = const Distance().as(LengthUnit.Kilometer, _lastFetchCenter!, currentCenter);
+      bool zoomChanged = false;
+      if (state is DiscoverLoaded) {
+        zoomChanged = ((state as DiscoverLoaded).zoom - event.zoom).abs() > 1.0;
+      }
+      // Dacă ne-am mișcat puțin (<2km) și zoom-ul e cam la fel, nu facem request.
+      if (distance < 2.0 && !zoomChanged) return;
+    }
+    _lastFetchCenter = currentCenter;
+    // -----------------------
+
+    // Emit state curent
+    final currentState = state is DiscoverLoaded 
+        ? (state as DiscoverLoaded) 
+        : const DiscoverLoaded();
+    
+    emit(currentState.copyWith(zoom: event.zoom, bounds: event.bounds));
+
     try {
-      if (geometry['type'] == 'Polygon') {
-        final coords = geometry['coordinates'][0] as List;
-        for (var point in coords) points.add(LatLng(point[1].toDouble(), point[0].toDouble()));
-      } else if (geometry['type'] == 'MultiPolygon') {
-        final coords = geometry['coordinates'][0][0] as List;
-        for (var point in coords) points.add(LatLng(point[1].toDouble(), point[0].toDouble()));
+      // Fetch date (Postări + POI)
+      // MapRepository se ocupă de cache și decizia dacă aduce POI sau nu (bazat pe zoom)
+      final items = await _mapRepository.getMapItems(
+        bounds: event.bounds,
+        zoom: event.zoom,
+      );
+
+      emit(currentState.copyWith(
+        mapItems: items,
+        zoom: event.zoom,
+        bounds: event.bounds,
+      ));
+    } catch (e) {
+      print("DiscoverBloc Error: $e");
+    }
+  }
+
+  Future<void> _onSearchRequested(MapSearchRequested event, Emitter<DiscoverState> emit) async {
+    try {
+      final location = await _mapRepository.searchCity(event.query);
+      if (location != null) {
+        final currentState = state is DiscoverLoaded ? (state as DiscoverLoaded) : const DiscoverLoaded();
+        emit(currentState.copyWith(
+          moveToLocation: location,
+          zoom: 13.0,
+        ));
       }
     } catch (e) { print(e); }
-    return points;
   }
 }

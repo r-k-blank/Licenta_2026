@@ -9,6 +9,8 @@ import 'package:my_atlas/features/social/data/repositories/user_repository.dart'
 import 'package:my_atlas/features/social/presentation/bloc/search_bloc.dart';
 import 'package:my_atlas/features/trips/domain/repositories/trip_repository.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'features/discover/domain/repositories/map_repository.dart';
+import 'features/discover/data/repositories/map_repository_impl.dart';
 
 import 'core/constants/app_colors.dart';
 
@@ -61,6 +63,12 @@ class AtlasApp extends StatelessWidget {
         RepositoryProvider<NotificationRepository>(
           create: (_) => NotificationRepository(),
         ),
+        RepositoryProvider<MapRepository>(
+          create: (context) => MapRepositoryImpl(
+            // Injectăm PostRepository pe care l-am creat mai sus
+            postRepository: context.read<PostRepository>(),
+          ),
+        ),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -85,7 +93,12 @@ class AtlasApp extends StatelessWidget {
             create: (context) =>
                 SearchBloc(userRepository: context.read<UserRepository>()),
           ),
-          BlocProvider<DiscoverBloc>(create: (context) => DiscoverBloc()),
+          BlocProvider<DiscoverBloc>(
+            create: (context) => DiscoverBloc(
+              mapRepository: context
+                  .read<MapRepository>(), 
+            ),
+          ),
         ],
         child: MaterialApp(
           title: 'ATLAS',

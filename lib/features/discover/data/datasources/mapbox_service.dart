@@ -50,40 +50,36 @@ class MapboxService {
   // 2. Căutare Locuri în Jurul Tău (POIs - Points of Interest)
   // Asta va înlocui OpenTripMap
   Future<List<Activity>> getPlacesAround(double lat, double lon) async {
-    // Căutăm categorii generale ca să fim siguri că găsim ceva oriunde
-    const queries = ["food", "museum", "park", "hotel", "landmark"];
+    // Lista simplificată pentru a testa (fără "landmark" care uneori dă erori)
+    const queries = ["museum", "restaurant", "hotel", "park"]; 
     List<Activity> allPlaces = [];
 
-    // Facem request-uri paralele pentru fiecare categorie ca să fie mai rapid
-    // Mapbox Geocoding API caută după cuvânt cheie
+    print("🔍 [Mapbox] Caut POI-uri la: $lat, $lon");
+
     for (String query in queries) {
+      // Adăugăm &limit=10 pentru a primi mai multe rezultate
       final url =
-          '$_baseUrl/$query.json?proximity=$lon,$lat&limit=5&types=poi&access_token=$_accessToken';
+          '$_baseUrl/$query.json?proximity=$lon,$lat&limit=20&access_token=$_accessToken';
 
       try {
         final response = await http.get(Uri.parse(url));
+        
         if (response.statusCode == 200) {
           final data = json.decode(response.body);
           final features = data['features'] as List;
 
+          print("✅ [Mapbox] Query '$query': ${features.length} rezultate.");
+
           final places = features.map((item) {
             final center = item['center'];
-            // Identificăm tipul din proprietăți sau din query
+            // Mapare tipuri
             String type = 'other';
-            final categories = (item['properties']['category'] ?? '')
-                .toString()
-                .toLowerCase();
-
-            if (categories.contains('museum') || query == 'museum')
-              type = 'museum';
-            else if (categories.contains('food') ||
-                categories.contains('restaurant') ||
-                query == 'food')
-              type = 'food';
-            else if (categories.contains('park') || query == 'park')
-              type = 'park';
-            else if (categories.contains('hotel') || query == 'hotel')
-              type = 'hotel';
+            final category = (item['properties']['category'] ?? '').toString().toLowerCase();
+            
+            if (query == 'museum' || category.contains('museum')) type = 'museum';
+            else if (query == 'restaurant' || category.contains('food')) type = 'food';
+            else if (query == 'park') type = 'park';
+            else if (query == 'hotel') type = 'hotel';
 
             return Activity(
               id: item['id'],
@@ -96,19 +92,21 @@ class MapboxService {
           }).toList();
 
           allPlaces.addAll(places);
+        } else {
+          print("❌ [Mapbox] Eroare HTTP ${response.statusCode}: ${response.body}");
         }
       } catch (e) {
-        print("Eroare Mapbox pentru $query: $e");
+        print("❌ [Mapbox] Exception pentru $query: $e");
       }
     }
 
-    // Eliminăm duplicatele (dacă un loc apare la 2 categorii)
+    // Eliminare duplicate
     final uniquePlaces = <String, Activity>{};
     for (var place in allPlaces) {
       uniquePlaces[place.id] = place;
     }
 
-    print("✅ [Mapbox] Găsite ${uniquePlaces.length} locuri în jurul tău.");
+    print("🏁 [Mapbox] Total POI unice găsite: ${uniquePlaces.length}");
     return uniquePlaces.values.toList();
   }
 

@@ -1,20 +1,34 @@
-abstract class DiscoverEvent {}
+import 'package:equatable/equatable.dart';
+import 'package:flutter_map/flutter_map.dart';
 
-class DiscoverMapMoved extends DiscoverEvent {
-  final double lat;
-  final double lon;
-  final double zoom;
-  DiscoverMapMoved({required this.lat, required this.lon, required this.zoom});
+abstract class DiscoverEvent extends Equatable {
+  const DiscoverEvent();
+  @override
+  List<Object?> get props => [];
 }
 
-class DiscoverMapClicked extends DiscoverEvent {
-  final double lat;
-  final double lon;
+// Doar mișcare pentru update UI
+class MapCameraMoved extends DiscoverEvent {
+  final LatLngBounds bounds;
   final double zoom;
-  DiscoverMapClicked({required this.lat, required this.lon, required this.zoom});
+  const MapCameraMoved({required this.bounds, required this.zoom});
+  @override
+  List<Object?> get props => [bounds, zoom];
 }
 
-class DiscoverSearchRequested extends DiscoverEvent {
+// Oprire pentru API Call
+class MapCameraIdle extends DiscoverEvent {
+  final LatLngBounds bounds;
+  final double zoom;
+  const MapCameraIdle({required this.bounds, required this.zoom});
+  @override
+  List<Object?> get props => [bounds, zoom];
+}
+
+// Căutare oraș
+class MapSearchRequested extends DiscoverEvent {
   final String query;
-  DiscoverSearchRequested(this.query);
+  const MapSearchRequested(this.query);
+  @override
+  List<Object?> get props => [query];
 }
