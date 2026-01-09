@@ -90,4 +90,5 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
       }
     } catch (e) { print(e); }
   }
+  
 }

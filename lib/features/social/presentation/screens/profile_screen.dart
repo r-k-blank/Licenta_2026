@@ -9,7 +9,7 @@ import '../../../../features/auth/domain/repositories/auth_repository.dart';
 import '../../../../features/auth/presentation/bloc/auth_bloc.dart';
 import '../../../../features/auth/presentation/bloc/auth_event.dart';
 import '../../data/models/post_model.dart';
-import '../../../../features/auth/presentation/bloc/edit_profile_screen.dart';
+import '../../../auth/presentation/screens/edit_profile_screen.dart';
 import 'user_posts_feed_screen.dart';
 import 'notifications_screen.dart';
 

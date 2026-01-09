@@ -47,6 +47,7 @@ class MapRepositoryImpl implements MapRepository {
       }).toList();
       
       combinedItems.addAll(visiblePosts);
+      
     }
 
     // 2. POI - LOCURI (Mapbox)

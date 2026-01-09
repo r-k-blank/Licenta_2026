@@ -12,6 +12,7 @@ class MapCameraMoved extends DiscoverEvent {
   final LatLngBounds bounds;
   final double zoom;
   const MapCameraMoved({required this.bounds, required this.zoom});
+  
   @override
   List<Object?> get props => [bounds, zoom];
 }

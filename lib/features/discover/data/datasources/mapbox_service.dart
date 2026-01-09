@@ -59,7 +59,7 @@ class MapboxService {
     for (String query in queries) {
       // Adăugăm &limit=10 pentru a primi mai multe rezultate
       final url =
-          '$_baseUrl/$query.json?proximity=$lon,$lat&limit=20&access_token=$_accessToken';
+          '$_baseUrl/$query.json?proximity=$lon,$lat&limit=500&access_token=$_accessToken';
 
       try {
         final response = await http.get(Uri.parse(url));
