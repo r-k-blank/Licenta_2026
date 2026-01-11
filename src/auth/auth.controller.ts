@@ -17,4 +17,10 @@ export class AuthController {
   signin(@Body() dto: SigninDto) { 
     return this.authService.signin(dto); 
   }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('refresh')
+  refresh(@Body() body: { refresh_token: string }) {
+    return this.authService.refreshTokens(body.refresh_token);
+  }
 }

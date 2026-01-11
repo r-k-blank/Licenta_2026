@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthDto } from './dto/auth.dto';
 import { SigninDto } from './dto/signin.dto';
@@ -58,22 +58,66 @@ export class AuthService {
     return this.signToken(user.id, user.email);
   }
 
-  // Funcție ajutătoare care creează token-ul
-  async signToken(userId: string, email: string): Promise<{ access_token: string }> {
+  // Funcție ajutătoare care creează access_token și refresh_token
+  async signToken(userId: string, email: string): Promise<{ access_token: string; refresh_token: string }> {
     const payload = {
       sub: userId,
       email: email,
     };
     
     const secret = this.config.get('JWT_SECRET');
+    const refreshSecret = this.config.get('JWT_REFRESH_SECRET') || secret + '_refresh';
 
-    const token = await this.jwt.signAsync(payload, {
-      expiresIn: '15m', // Expiră în 15 minute
+    // Access token - expiră în 1 oră
+    const accessToken = await this.jwt.signAsync(payload, {
+      expiresIn: '1h',
       secret: secret,
     });
 
+    // Refresh token - expiră în 7 zile
+    const refreshToken = await this.jwt.signAsync(
+      { sub: userId, type: 'refresh' },
+      {
+        expiresIn: '7d',
+        secret: refreshSecret,
+      },
+    );
+
     return {
-      access_token: token,
+      access_token: accessToken,
+      refresh_token: refreshToken,
     };
+  }
+
+  // Refresh token - generează un nou access_token folosind refresh_token
+  async refreshTokens(refreshToken: string): Promise<{ access_token: string; refresh_token: string }> {
+    try {
+      const secret = this.config.get('JWT_SECRET');
+      const refreshSecret = this.config.get('JWT_REFRESH_SECRET') || secret + '_refresh';
+
+      // Verificăm refresh token-ul
+      const payload = await this.jwt.verifyAsync(refreshToken, {
+        secret: refreshSecret,
+      });
+
+      // Verificăm că e un refresh token valid
+      if (payload.type !== 'refresh') {
+        throw new UnauthorizedException('Invalid token type');
+      }
+
+      // Căutăm userul
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+      });
+
+      if (!user) {
+        throw new UnauthorizedException('User not found');
+      }
+
+      // Generăm token-uri noi
+      return this.signToken(user.id, user.email);
+    } catch (error) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
   }
 }
