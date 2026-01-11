@@ -25,13 +25,13 @@ class TripDetailScreen extends StatefulWidget {
 class _TripDetailScreenState extends State<TripDetailScreen> {
   List<Activity> _activities = [];
   bool _isLoading = true;
-  
+
   @override
   void initState() {
     super.initState();
     _loadActivities();
   }
-  
+
   Future<void> _loadActivities() async {
     final repo = context.read<TripRepository>();
     // Ascultăm stream-ul pentru actualizări
@@ -83,7 +83,8 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => ExploreRegionScreen(trip: widget.trip),
+                      builder: (context) =>
+                          ExploreRegionScreen(trip: widget.trip),
                     ),
                   );
                 },
@@ -258,9 +259,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                         onPressed: () {
                           repo.deleteActivity(widget.trip.id, item.id);
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text("Activity removed"),
-                            ),
+                            const SnackBar(content: Text("Activity removed")),
                           );
                         },
                       ),
@@ -281,7 +280,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
-    
+
     if (_activities.isEmpty) {
       return const Center(
         child: Text("Add activities with locations to see the route."),
@@ -295,9 +294,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         .toList();
 
     if (points.isEmpty) {
-      return const Center(
-        child: Text("No locations set for activities yet."),
-      );
+      return const Center(child: Text("No locations set for activities yet."));
     }
 
     return FutureBuilder<List<LatLng>>(
@@ -306,10 +303,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         final routePoints = routeSnapshot.data ?? [];
 
         return FlutterMap(
-          options: MapOptions(
-            initialCenter: points.first,
-            initialZoom: 10.0,
-          ),
+          options: MapOptions(initialCenter: points.first, initialZoom: 10.0),
           children: [
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -326,9 +320,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                 ],
               ),
             MarkerLayer(
-              markers: activities.where((a) => a.latitude != 0).map((
-                activity,
-              ) {
+              markers: activities.where((a) => a.latitude != 0).map((activity) {
                 return Marker(
                   point: LatLng(activity.latitude, activity.longitude),
                   width: 40,
@@ -389,7 +381,10 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                   child: TabBarView(
                     children: [
                       // TAB 1: FORMULAR MANUAL
-                      _buildManualForm(ctx, context),
+                      _ManualActivityForm(
+                        tripId: widget.trip.id,
+                        onActivityAdded: () => Navigator.pop(ctx),
+                      ),
 
                       // TAB 2: LISTA DE DORINȚE
                       _buildWishlistSelector(ctx, context),
@@ -404,149 +399,9 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     );
   }
 
-  Widget _buildManualForm(BuildContext ctx, BuildContext mainContext) {
-    final titleController = TextEditingController();
-    TimeOfDay selectedTime = TimeOfDay.now();
-    String selectedType = 'other';
-    LatLng? pickedLocation;
-
-    return StatefulBuilder(
-      builder: (context, setState) => SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 20),
-            TextField(
-              controller: titleController,
-              decoration: const InputDecoration(
-                labelText: 'Activity Name',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.edit),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text("Time: ${selectedTime.format(context)}"),
-                    leading: const Icon(Icons.access_time),
-                    onTap: () async {
-                      final picked = await showTimePicker(
-                        context: context,
-                        initialTime: selectedTime,
-                      );
-                      if (picked != null) {
-                        setState(() => selectedTime = picked);
-                      }
-                    },
-                  ),
-                ),
-                const SizedBox(width: 10),
-                DropdownButton<String>(
-                  value: selectedType,
-                  items: const [
-                    DropdownMenuItem(value: 'other', child: Icon(Icons.place)),
-                    DropdownMenuItem(
-                      value: 'food',
-                      child: Icon(Icons.restaurant),
-                    ),
-                    DropdownMenuItem(
-                      value: 'museum',
-                      child: Icon(Icons.museum),
-                    ),
-                  ],
-                  onChanged: (val) => setState(() => selectedType = val!),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                Icons.map,
-                color: pickedLocation == null ? Colors.grey : AppColors.success,
-              ),
-              title: Text(
-                pickedLocation == null
-                    ? "Pick Location on Map"
-                    : "Location Selected ✅",
-                style: TextStyle(
-                  color: pickedLocation == null
-                      ? Colors.black
-                      : AppColors.success,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-              onTap: () async {
-                final result = await Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => const LocationPickerScreen(),
-                  ),
-                );
-                if (result != null && result is LatLng) {
-                  setState(() => pickedLocation = result);
-                }
-              },
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.secondary,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
-              onPressed: () {
-                if (titleController.text.isNotEmpty) {
-                  final now = DateTime.now();
-                  final activityDate = DateTime(
-                    now.year,
-                    now.month,
-                    now.day,
-                    selectedTime.hour,
-                    selectedTime.minute,
-                  );
-
-                  final activity = Activity(
-                    id: '',
-                    title: titleController.text,
-                    time: activityDate,
-                    type: selectedType,
-                    latitude: pickedLocation?.latitude ?? 0.0,
-                    longitude: pickedLocation?.longitude ?? 0.0,
-                  );
-
-                  mainContext.read<TripRepository>().addActivity(
-                    widget.trip.id,
-                    activity,
-                  );
-                  Navigator.pop(ctx);
-                  
-                  ScaffoldMessenger.of(mainContext).showSnackBar(
-                    SnackBar(content: Text("Added ${activity.title} to trip!")),
-                  );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("Please enter an activity name")),
-                  );
-                }
-              },
-              child: const Text(
-                'Add Activity',
-                style: TextStyle(color: Colors.white),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildWishlistSelector(BuildContext ctx, BuildContext mainContext) {
     final repo = mainContext.read<TripRepository>();
-    
+
     return FutureBuilder<void>(
       // Forțăm încărcarea wishlist-ului
       future: Future.delayed(Duration.zero),
@@ -555,10 +410,11 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
           stream: repo.getWishlist(),
           builder: (context, snapshot) {
             // Arătăm loading dacă nu avem date încă
-            if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
-            
+
             if (!snapshot.hasData || snapshot.data!.isEmpty) {
               return const Center(child: Text("Your wishlist is empty."));
             }
@@ -577,7 +433,10 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                   ),
                   subtitle: Text(item.type),
                   trailing: IconButton(
-                    icon: const Icon(Icons.add_circle, color: AppColors.success),
+                    icon: const Icon(
+                      Icons.add_circle,
+                      color: AppColors.success,
+                    ),
                     onPressed: () {
                       // Adăugăm item-ul din wishlist în excursie
                       final activity = Activity(
@@ -607,5 +466,164 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
         );
       },
     );
+  }
+}
+
+/// Widget stateful pentru formularul manual de adăugare activitate
+/// Menține starea corect când se navighează la LocationPickerScreen
+class _ManualActivityForm extends StatefulWidget {
+  final String tripId;
+  final VoidCallback onActivityAdded;
+
+  const _ManualActivityForm({
+    required this.tripId,
+    required this.onActivityAdded,
+  });
+
+  @override
+  State<_ManualActivityForm> createState() => _ManualActivityFormState();
+}
+
+class _ManualActivityFormState extends State<_ManualActivityForm> {
+  final _titleController = TextEditingController();
+  TimeOfDay _selectedTime = TimeOfDay.now();
+  String _selectedType = 'other';
+  LatLng? _pickedLocation;
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 20),
+          TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(
+              labelText: 'Activity Name',
+              border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.edit),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text("Time: ${_selectedTime.format(context)}"),
+                  leading: const Icon(Icons.access_time),
+                  onTap: () async {
+                    final picked = await showTimePicker(
+                      context: context,
+                      initialTime: _selectedTime,
+                    );
+                    if (picked != null) {
+                      setState(() => _selectedTime = picked);
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              DropdownButton<String>(
+                value: _selectedType,
+                items: const [
+                  DropdownMenuItem(value: 'other', child: Icon(Icons.place)),
+                  DropdownMenuItem(
+                    value: 'food',
+                    child: Icon(Icons.restaurant),
+                  ),
+                  DropdownMenuItem(value: 'museum', child: Icon(Icons.museum)),
+                ],
+                onChanged: (val) => setState(() => _selectedType = val!),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              Icons.map,
+              color: _pickedLocation == null ? Colors.grey : AppColors.success,
+            ),
+            title: Text(
+              _pickedLocation == null
+                  ? "Pick Location on Map"
+                  : "Location Selected ✅",
+              style: TextStyle(
+                color: _pickedLocation == null
+                    ? Colors.black
+                    : AppColors.success,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            onTap: () async {
+              final result = await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const LocationPickerScreen(),
+                ),
+              );
+              if (result != null && result is LatLng) {
+                setState(() => _pickedLocation = result);
+              }
+            },
+          ),
+          const SizedBox(height: 24),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.secondary,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+            ),
+            onPressed: _submitActivity,
+            child: const Text(
+              'Add Activity',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _submitActivity() {
+    if (_titleController.text.isNotEmpty) {
+      final now = DateTime.now();
+      final activityDate = DateTime(
+        now.year,
+        now.month,
+        now.day,
+        _selectedTime.hour,
+        _selectedTime.minute,
+      );
+
+      final activity = Activity(
+        id: '',
+        title: _titleController.text,
+        time: activityDate,
+        type: _selectedType,
+        latitude: _pickedLocation?.latitude ?? 0.0,
+        longitude: _pickedLocation?.longitude ?? 0.0,
+      );
+
+      context.read<TripRepository>().addActivity(widget.tripId, activity);
+
+      widget.onActivityAdded();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Added ${activity.title} to trip!")),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please enter an activity name")),
+      );
+    }
   }
 }
