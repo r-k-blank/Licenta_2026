@@ -16,6 +16,9 @@ class TripRepositoryImpl implements TripRepository {
   final _tripsController = StreamController<List<Trip>>.broadcast();
   final Map<String, StreamController<List<Activity>>> _activityControllers = {};
   final _wishlistController = StreamController<List<Activity>>.broadcast();
+  
+  // Flag pentru a ști dacă wishlist a fost încărcat
+  bool _wishlistLoaded = false;
 
   TripRepositoryImpl();
 
@@ -60,8 +63,30 @@ class TripRepositoryImpl implements TripRepository {
     if (!_activityControllers.containsKey(tripId)) {
       _activityControllers[tripId] = StreamController<List<Activity>>.broadcast();
     }
-    _loadActivities(tripId);
-    return _activityControllers[tripId]!.stream;
+    
+    // Creăm un stream care emite imediat cache-ul și apoi actualizările
+    final controller = StreamController<List<Activity>>();
+    
+    // Emit cache-ul imediat dacă avem date
+    if (_cachedActivities.containsKey(tripId) && _cachedActivities[tripId]!.isNotEmpty) {
+      controller.add(_cachedActivities[tripId]!);
+    }
+    
+    // Încărcăm din API
+    _loadActivities(tripId).then((_) {
+      if (!controller.isClosed) {
+        controller.add(_cachedActivities[tripId] ?? []);
+      }
+    });
+    
+    // Ascultăm actualizările viitoare
+    _activityControllers[tripId]!.stream.listen((data) {
+      if (!controller.isClosed) {
+        controller.add(data);
+      }
+    });
+    
+    return controller.stream;
   }
 
   Future<void> _loadActivities(String tripId) async {
@@ -77,6 +102,7 @@ class TripRepositoryImpl implements TripRepository {
       title: activity.title,
       description: activity.description,
       time: activity.time,
+      type: activity.type,
       latitude: activity.latitude,
       longitude: activity.longitude,
       imageUrl: activity.imageUrl,
@@ -123,13 +149,35 @@ class TripRepositoryImpl implements TripRepository {
 
   @override
   Stream<List<Activity>> getWishlist() {
-    _loadWishlist();
-    return _wishlistController.stream;
+    // Creăm un stream care emite imediat cache-ul și apoi actualizările
+    final controller = StreamController<List<Activity>>();
+    
+    // Emit cache-ul imediat dacă avem date sau lista goală dacă am încărcat deja
+    if (_wishlistLoaded || _cachedWishlist.isNotEmpty) {
+      controller.add(_cachedWishlist);
+    }
+    
+    // Încărcăm din API și emitem rezultatul
+    _loadWishlist().then((_) {
+      if (!controller.isClosed) {
+        controller.add(_cachedWishlist);
+      }
+    });
+    
+    // Ascultăm și actualizările viitoare
+    _wishlistController.stream.listen((data) {
+      if (!controller.isClosed) {
+        controller.add(data);
+      }
+    });
+    
+    return controller.stream;
   }
 
   Future<void> _loadWishlist() async {
     final wishlist = await _tripApi.getWishlist();
     _cachedWishlist = wishlist;
+    _wishlistLoaded = true;
     _wishlistController.add(_cachedWishlist);
   }
 

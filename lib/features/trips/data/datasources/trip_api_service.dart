@@ -120,21 +120,28 @@ class TripApiService {
     required String title,
     String? description,
     required DateTime time,
+    String type = 'other',
     double latitude = 0,
     double longitude = 0,
     String? imageUrl,
   }) async {
     try {
+      print('📤 [TripApi] Adding activity: $title to trip $tripId');
+      print('   Type: $type, Lat: $latitude, Lng: $longitude');
+      
       final response = await _api.post('/trips/$tripId/activities', data: {
         'title': title,
         'description': description,
         'time': time.toIso8601String(),
+        'type': type,
         'latitude': latitude,
         'longitude': longitude,
         if (imageUrl != null) 'imageUrl': imageUrl,
       });
       
       final data = response.data;
+      print('📥 [TripApi] Response: $data');
+      
       if (data != null && data['id'] != null) {
         return _parseActivity(data);
       }
@@ -207,6 +214,7 @@ class TripApiService {
       final response = await _api.post('/trips/wishlist/items', data: {
         'title': activity.title,
         'description': activity.description,
+        'type': activity.type,
         'latitude': activity.latitude,
         'longitude': activity.longitude,
         'imageUrl': activity.imageUrl,
@@ -258,6 +266,7 @@ class TripApiService {
       title: json['title'] ?? '',
       description: json['description'],
       time: DateTime.parse(json['time']),
+      type: json['type'] ?? 'other',
       latitude: (json['latitude'] as num?)?.toDouble() ?? 0,
       longitude: (json['longitude'] as num?)?.toDouble() ?? 0,
       imageUrl: json['imageUrl'],
@@ -270,6 +279,7 @@ class TripApiService {
       title: json['title'] ?? '',
       description: json['description'],
       time: json['createdAt'] != null ? DateTime.parse(json['createdAt']) : DateTime.now(),
+      type: json['type'] ?? 'other',
       latitude: (json['latitude'] as num?)?.toDouble() ?? 0,
       longitude: (json['longitude'] as num?)?.toDouble() ?? 0,
       imageUrl: json['imageUrl'],

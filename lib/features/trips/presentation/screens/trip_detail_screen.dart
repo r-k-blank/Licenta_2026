@@ -7,16 +7,43 @@ import '../../../../core/services/routing_service.dart';
 import 'location_picker_screen.dart';
 
 import '../../../../core/constants/app_colors.dart';
-import '../../domain/repositories/trip_repository.dart'; // Import corect
+import '../../domain/repositories/trip_repository.dart';
 import '../../domain/entities/trip.dart';
 import '../../domain/entities/activity.dart';
 
 import 'explore_region_screen.dart';
 
-class TripDetailScreen extends StatelessWidget {
+class TripDetailScreen extends StatefulWidget {
   final Trip trip;
 
   const TripDetailScreen({super.key, required this.trip});
+
+  @override
+  State<TripDetailScreen> createState() => _TripDetailScreenState();
+}
+
+class _TripDetailScreenState extends State<TripDetailScreen> {
+  List<Activity> _activities = [];
+  bool _isLoading = true;
+  
+  @override
+  void initState() {
+    super.initState();
+    _loadActivities();
+  }
+  
+  Future<void> _loadActivities() async {
+    final repo = context.read<TripRepository>();
+    // Ascultăm stream-ul pentru actualizări
+    repo.getActivities(widget.trip.id).listen((activities) {
+      if (mounted) {
+        setState(() {
+          _activities = activities;
+          _isLoading = false;
+        });
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +52,7 @@ class TripDetailScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            trip.title,
+            widget.trip.title,
             style: const TextStyle(
               color: AppColors.primary,
               fontWeight: FontWeight.bold,
@@ -56,7 +83,7 @@ class TripDetailScreen extends StatelessWidget {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => ExploreRegionScreen(trip: trip),
+                      builder: (context) => ExploreRegionScreen(trip: widget.trip),
                     ),
                   );
                 },
@@ -100,232 +127,221 @@ class TripDetailScreen extends StatelessWidget {
   Widget _buildItineraryTab(BuildContext context) {
     final repo = context.read<TripRepository>();
 
-    return StreamBuilder<List<Activity>>(
-      stream: repo.getActivities(trip.id),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
-        if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.map_outlined, size: 60, color: Colors.grey.shade300),
-                const SizedBox(height: 10),
-                const Text("No activities yet. Add one!"),
-              ],
-            ),
-          );
-        }
+    if (_activities.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.map_outlined, size: 60, color: Colors.grey.shade300),
+            const SizedBox(height: 10),
+            const Text("No activities yet. Add one!"),
+          ],
+        ),
+      );
+    }
 
-        final activities = snapshot.data!;
+    final activities = _activities;
 
-        return ListView.builder(
-          padding: const EdgeInsets.all(24),
-          itemCount: activities.length,
-          itemBuilder: (context, index) {
-            final item = activities[index];
-            final isLast = index == activities.length - 1;
+    return ListView.builder(
+      padding: const EdgeInsets.all(24),
+      itemCount: activities.length,
+      itemBuilder: (context, index) {
+        final item = activities[index];
+        final isLast = index == activities.length - 1;
 
-            return IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 60,
+                child: Text(
+                  DateFormat('HH:mm').format(item.time),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+              Column(
                 children: [
-                  SizedBox(
-                    width: 60,
-                    child: Text(
-                      DateFormat('HH:mm').format(item.time),
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
-                      ),
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: const BoxDecoration(
+                      color: AppColors.secondary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      _getIconForType(item.type),
+                      color: Colors.white,
+                      size: 20,
                     ),
                   ),
-                  Column(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: const BoxDecoration(
-                          color: AppColors.secondary,
-                          shape: BoxShape.circle,
+                  if (!isLast)
+                    Expanded(
+                      child: Container(
+                        width: 2,
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade300,
+                          borderRadius: BorderRadius.circular(1),
                         ),
-                        child: Icon(
-                          _getIconForType(item.type),
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                      if (!isLast)
-                        Expanded(
-                          child: Container(
-                            width: 2,
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade300,
-                              borderRadius: BorderRadius.circular(1),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(width: 16),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Container(
-                      // Am scos Dismissible temporar pentru simplitate, sau îl poți păstra
-                      margin: const EdgeInsets.only(bottom: 24),
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.05),
-                            blurRadius: 10,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        // Folosim Row ca să punem textul și butonul de ștergere
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  item.title,
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                if (item.latitude != 0 && item.longitude != 0)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.location_on,
-                                          size: 12,
-                                          color: Colors.grey,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          "Location set",
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: Colors.grey[600],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          // 🗑️ BUTON DE ȘTERGERE EXPLICIT
-                          IconButton(
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              color: Colors.red,
-                            ),
-                            onPressed: () {
-                              // Confirmare simplă (opțional) sau ștergere directă
-                              repo.deleteActivity(trip.id, item.id);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text("Activity removed"),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
                       ),
                     ),
-                  ),
                 ],
               ),
-            );
-          },
+              const SizedBox(width: 16),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 24),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.05),
+                        blurRadius: 10,
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            if (item.latitude != 0 && item.longitude != 0)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.location_on,
+                                      size: 12,
+                                      color: Colors.grey,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      "Location set",
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey[600],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          color: Colors.red,
+                        ),
+                        onPressed: () {
+                          repo.deleteActivity(widget.trip.id, item.id);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text("Activity removed"),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
   }
 
   Widget _buildMapTab(BuildContext context) {
-    final repo = context.read<TripRepository>();
     final routingService = RoutingService();
 
-    return StreamBuilder<List<Activity>>(
-      stream: repo.getActivities(trip.id),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return const Center(
-            child: Text("Add activities with locations to see the route."),
-          );
-        }
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    
+    if (_activities.isEmpty) {
+      return const Center(
+        child: Text("Add activities with locations to see the route."),
+      );
+    }
 
-        final activities = snapshot.data!;
-        final points = activities
-            .where((a) => a.latitude != 0 && a.longitude != 0)
-            .map((a) => LatLng(a.latitude, a.longitude))
-            .toList();
+    final activities = _activities;
+    final points = activities
+        .where((a) => a.latitude != 0 && a.longitude != 0)
+        .map((a) => LatLng(a.latitude, a.longitude))
+        .toList();
 
-        if (points.isEmpty) {
-          return const Center(
-            child: Text("No locations set for activities yet."),
-          );
-        }
+    if (points.isEmpty) {
+      return const Center(
+        child: Text("No locations set for activities yet."),
+      );
+    }
 
-        return FutureBuilder<List<LatLng>>(
-          future: routingService.getRoute(points),
-          builder: (context, routeSnapshot) {
-            final routePoints = routeSnapshot.data ?? [];
+    return FutureBuilder<List<LatLng>>(
+      future: routingService.getRoute(points),
+      builder: (context, routeSnapshot) {
+        final routePoints = routeSnapshot.data ?? [];
 
-            return FlutterMap(
-              options: MapOptions(
-                initialCenter: points.first,
-                initialZoom: 10.0,
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.r_k_blank.my_atlas',
-                ),
-                if (routePoints.isNotEmpty)
-                  PolylineLayer(
-                    polylines: [
-                      Polyline(
-                        points: routePoints,
-                        strokeWidth: 4.0,
-                        color: Colors.blue,
-                      ),
-                    ],
+        return FlutterMap(
+          options: MapOptions(
+            initialCenter: points.first,
+            initialZoom: 10.0,
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'com.r_k_blank.my_atlas',
+            ),
+            if (routePoints.isNotEmpty)
+              PolylineLayer(
+                polylines: [
+                  Polyline(
+                    points: routePoints,
+                    strokeWidth: 4.0,
+                    color: Colors.blue,
                   ),
-                MarkerLayer(
-                  markers: activities.where((a) => a.latitude != 0).map((
-                    activity,
-                  ) {
-                    return Marker(
-                      point: LatLng(activity.latitude, activity.longitude),
-                      width: 40,
-                      height: 40,
-                      child: const Icon(
-                        Icons.location_on,
-                        color: Colors.red,
-                        size: 40,
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
-            );
-          },
+                ],
+              ),
+            MarkerLayer(
+              markers: activities.where((a) => a.latitude != 0).map((
+                activity,
+              ) {
+                return Marker(
+                  point: LatLng(activity.latitude, activity.longitude),
+                  width: 40,
+                  height: 40,
+                  child: const Icon(
+                    Icons.location_on,
+                    color: Colors.red,
+                    size: 40,
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
         );
       },
     );
@@ -503,10 +519,18 @@ class TripDetailScreen extends StatelessWidget {
                   );
 
                   mainContext.read<TripRepository>().addActivity(
-                    trip.id,
+                    widget.trip.id,
                     activity,
                   );
                   Navigator.pop(ctx);
+                  
+                  ScaffoldMessenger.of(mainContext).showSnackBar(
+                    SnackBar(content: Text("Added ${activity.title} to trip!")),
+                  );
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("Please enter an activity name")),
+                  );
                 }
               },
               child: const Text(
@@ -521,51 +545,63 @@ class TripDetailScreen extends StatelessWidget {
   }
 
   Widget _buildWishlistSelector(BuildContext ctx, BuildContext mainContext) {
-    return StreamBuilder<List<Activity>>(
-      stream: mainContext.read<TripRepository>().getWishlist(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return const Center(child: Text("Your wishlist is empty."));
-        }
+    final repo = mainContext.read<TripRepository>();
+    
+    return FutureBuilder<void>(
+      // Forțăm încărcarea wishlist-ului
+      future: Future.delayed(Duration.zero),
+      builder: (context, _) {
+        return StreamBuilder<List<Activity>>(
+          stream: repo.getWishlist(),
+          builder: (context, snapshot) {
+            // Arătăm loading dacă nu avem date încă
+            if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            
+            if (!snapshot.hasData || snapshot.data!.isEmpty) {
+              return const Center(child: Text("Your wishlist is empty."));
+            }
 
-        final wishlist = snapshot.data!;
+            final wishlist = snapshot.data!;
 
-        return ListView.builder(
-          itemCount: wishlist.length,
-          itemBuilder: (context, index) {
-            final item = wishlist[index];
-            return ListTile(
-              leading: const Icon(Icons.bookmark, color: Colors.red),
-              title: Text(
-                item.title,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text(item.type),
-              trailing: IconButton(
-                icon: const Icon(Icons.add_circle, color: AppColors.success),
-                onPressed: () {
-                  // Adăugăm item-ul din wishlist în excursie
-                  final activity = Activity(
-                    id: '', // ID nou
-                    title: item.title,
-                    time:
-                        DateTime.now(), // Ora curentă (userul o poate edita apoi teoretic)
-                    type: item.type,
-                    latitude: item.latitude,
-                    longitude: item.longitude,
-                  );
+            return ListView.builder(
+              itemCount: wishlist.length,
+              itemBuilder: (context, index) {
+                final item = wishlist[index];
+                return ListTile(
+                  leading: const Icon(Icons.bookmark, color: Colors.red),
+                  title: Text(
+                    item.title,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(item.type),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.add_circle, color: AppColors.success),
+                    onPressed: () {
+                      // Adăugăm item-ul din wishlist în excursie
+                      final activity = Activity(
+                        id: '', // ID nou
+                        title: item.title,
+                        time: DateTime.now(),
+                        type: item.type,
+                        latitude: item.latitude,
+                        longitude: item.longitude,
+                      );
 
-                  mainContext.read<TripRepository>().addActivity(
-                    trip.id,
-                    activity,
-                  );
-                  Navigator.pop(ctx);
+                      mainContext.read<TripRepository>().addActivity(
+                        widget.trip.id,
+                        activity,
+                      );
+                      Navigator.pop(ctx);
 
-                  ScaffoldMessenger.of(mainContext).showSnackBar(
-                    SnackBar(content: Text("Added ${item.title} to trip!")),
-                  );
-                },
-              ),
+                      ScaffoldMessenger.of(mainContext).showSnackBar(
+                        SnackBar(content: Text("Added ${item.title} to trip!")),
+                      );
+                    },
+                  ),
+                );
+              },
             );
           },
         );
