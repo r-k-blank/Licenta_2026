@@ -118,6 +118,7 @@ model Activity {
   title       String
   description String?
   time        DateTime
+  type        String   @default("other")
   latitude    Float    @default(0)
   longitude   Float    @default(0)
   imageUrl    String?
@@ -134,6 +135,7 @@ model WishlistItem {
   
   title       String
   description String?
+  type        String   @default("other")
   latitude    Float    @default(0)
   longitude   Float    @default(0)
   imageUrl    String?

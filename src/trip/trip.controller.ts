@@ -73,6 +73,7 @@ export class TripController {
       title: string;
       description?: string;
       time: string;
+      type?: string;
       latitude?: number;
       longitude?: number;
       imageUrl?: string;
@@ -83,6 +84,7 @@ export class TripController {
       title: body.title,
       description: body.description,
       time: new Date(body.time),
+      type: body.type,
       latitude: body.latitude,
       longitude: body.longitude,
       imageUrl: body.imageUrl,

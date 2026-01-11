@@ -1,10 +1,14 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { CreatePostDto } from './dto/create-post.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationService } from '../notification/notification.service';
 
 @Injectable()
 export class PostService {
-  constructor(private prisma: PrismaService) { }
+  constructor(
+    private prisma: PrismaService,
+    private notificationService: NotificationService,
+  ) { }
 
   // ===== CREATE POST =====
   async create(userId: string, dto: CreatePostDto) {
@@ -163,6 +167,16 @@ export class PostService {
       return { liked: true, message: 'Already liked' };
     }
 
+    // Obținem postul și userul pentru notificare
+    const post = await this.prisma.post.findUnique({
+      where: { id: postId },
+      select: { userId: true, mainTitle: true }
+    });
+    const liker = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { username: true }
+    });
+
     // Creăm like-ul și actualizăm contorul
     await this.prisma.$transaction([
       this.prisma.like.create({
@@ -173,6 +187,18 @@ export class PostService {
         data: { likesCount: { increment: 1 } }
       })
     ]);
+
+    // Trimitem notificare doar dacă nu e propriul post
+    if (post && post.userId !== userId) {
+      const postTitle = post.mainTitle || 'your post';
+      await this.notificationService.createNotification({
+        type: 'like',
+        message: `${liker?.username || 'Someone'} liked "${postTitle}"`,
+        fromId: userId,
+        fromName: liker?.username || 'Unknown',
+        toUserId: post.userId,
+      });
+    }
 
     return { liked: true };
   }

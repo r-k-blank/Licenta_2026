@@ -90,6 +90,7 @@ export class TripService {
     title: string;
     description?: string;
     time: Date;
+    type?: string;
     latitude?: number;
     longitude?: number;
     imageUrl?: string;
@@ -106,6 +107,7 @@ export class TripService {
         title: data.title,
         description: data.description,
         time: data.time,
+        type: data.type || 'other',
         latitude: data.latitude || 0,
         longitude: data.longitude || 0,
         imageUrl: data.imageUrl,
@@ -164,6 +166,7 @@ export class TripService {
   async addToWishlist(userId: string, data: {
     title: string;
     description?: string;
+    type?: string;
     latitude?: number;
     longitude?: number;
     imageUrl?: string;
@@ -175,6 +178,7 @@ export class TripService {
       create: {
         title: data.title,
         description: data.description,
+        type: data.type || 'other',
         latitude: data.latitude || 0,
         longitude: data.longitude || 0,
         imageUrl: data.imageUrl,
