@@ -1,0 +1,165 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  username  String?
+  password  String
+  avatar    String?
+  bio       String?
+  isPrivate Boolean  @default(false)
+  
+  posts     Post[]
+  likes     Like[]
+  
+  // Follow system
+  followers Follow[] @relation("followers")
+  following Follow[] @relation("following")
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Post {
+  id          String   @id @default(uuid())
+  
+  // Conținut principal
+  mainTitle   String
+  type        String   @default("single") // single, journey
+  country     String   @default("Unknown")
+  isPrivate   Boolean  @default(false)
+  
+  // Statistici
+  likesCount  Int      @default(0)
+  
+  // Relații
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  items       PostItem[]
+  likes       Like[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// Pentru posturi cu multiple imagini (journey)
+model PostItem {
+  id          String   @id @default(uuid())
+  
+  imageUrl    String
+  locationName String?
+  description String?
+  latitude    Float?
+  longitude   Float?
+  orderIndex  Int      @default(0)
+  
+  postId      String
+  post        Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+}
+
+model Like {
+  id        String   @id @default(uuid())
+  
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  
+  @@unique([userId, postId]) // Un user poate da like o singură dată la un post
+}
+
+model Follow {
+  id          String   @id @default(uuid())
+  
+  followerId  String
+  follower    User     @relation("following", fields: [followerId], references: [id], onDelete: Cascade)
+  
+  followingId String
+  following   User     @relation("followers", fields: [followingId], references: [id], onDelete: Cascade)
+  
+  status      String   @default("active") // active, pending (pentru conturi private)
+  
+  createdAt   DateTime @default(now())
+  
+  @@unique([followerId, followingId])
+}
+
+// ===== TRIPS =====
+model Trip {
+  id          String   @id @default(uuid())
+  
+  title       String
+  imageUrl    String?
+  startDate   DateTime
+  budget      Float    @default(0)
+  
+  userId      String
+  
+  activities  Activity[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Activity {
+  id          String   @id @default(uuid())
+  
+  title       String
+  description String?
+  time        DateTime
+  latitude    Float    @default(0)
+  longitude   Float    @default(0)
+  imageUrl    String?
+  
+  tripId      String
+  trip        Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+}
+
+// ===== WISHLIST =====
+model WishlistItem {
+  id          String   @id @default(uuid())
+  
+  title       String
+  description String?
+  latitude    Float    @default(0)
+  longitude   Float    @default(0)
+  imageUrl    String?
+  
+  userId      String
+  
+  createdAt   DateTime @default(now())
+  
+  @@unique([userId, title]) // Un user nu poate avea același loc de 2 ori
+}
+
+// ===== NOTIFICATIONS =====
+model Notification {
+  id          String   @id @default(uuid())
+  
+  type        String   // follow_request, like, comment, etc.
+  message     String
+  
+  fromId      String   // Cine a trimis
+  fromName    String
+  fromPhoto   String?
+  
+  toUserId    String   // Cine primește
+  
+  isRead      Boolean  @default(false)
+  status      String?  // accepted, declined (pentru follow requests)
+  
+  createdAt   DateTime @default(now())
+}
