@@ -4,15 +4,23 @@ import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
 
 class LocationPickerScreen extends StatefulWidget {
-  const LocationPickerScreen({super.key});
+  final LatLng? initialLocation;
+  
+  const LocationPickerScreen({super.key, this.initialLocation});
 
   @override
   State<LocationPickerScreen> createState() => _LocationPickerScreenState();
 }
 
 class _LocationPickerScreenState extends State<LocationPickerScreen> {
-  // Pornim cu harta pe Europa (sau ultima locație)
-  LatLng _pickedLocation = const LatLng(48.8566, 2.3522); // Paris default
+  // Pornim cu harta pe locația inițială sau Europa
+  late LatLng _pickedLocation;
+
+  @override
+  void initState() {
+    super.initState();
+    _pickedLocation = widget.initialLocation ?? const LatLng(48.8566, 2.3522); // Paris default
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +40,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       body: FlutterMap(
         options: MapOptions(
           initialCenter: _pickedLocation,
-          initialZoom: 5.0,
+          initialZoom: widget.initialLocation != null ? 12.0 : 5.0,
           onTap: (tapPosition, point) {
             setState(() {
               _pickedLocation = point;

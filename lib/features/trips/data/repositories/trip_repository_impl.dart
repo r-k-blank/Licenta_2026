@@ -125,6 +125,32 @@ class TripRepositoryImpl implements TripRepository {
     }
   }
 
+  @override
+  Future<void> updateActivity(String tripId, String activityId, {
+    String? title,
+    DateTime? time,
+    String? type,
+    double? latitude,
+    double? longitude,
+  }) async {
+    final updatedActivity = await _tripApi.updateActivity(
+      activityId,
+      title: title,
+      time: time,
+      latitude: latitude,
+      longitude: longitude,
+    );
+    
+    if (updatedActivity != null) {
+      final index = _cachedActivities[tripId]?.indexWhere((a) => a.id == activityId) ?? -1;
+      if (index != -1) {
+        _cachedActivities[tripId]![index] = updatedActivity;
+        _cachedActivities[tripId]!.sort((a, b) => a.time.compareTo(b.time));
+        _activityControllers[tripId]?.add(_cachedActivities[tripId]!);
+      }
+    }
+  }
+
   // --- WISHLIST ---
 
   @override

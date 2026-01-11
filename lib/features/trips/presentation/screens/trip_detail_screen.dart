@@ -200,70 +200,96 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
               const SizedBox(width: 16),
               const SizedBox(width: 16),
               Expanded(
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 24),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
-                        blurRadius: 10,
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.title,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            if (item.latitude != 0 && item.longitude != 0)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.location_on,
-                                      size: 12,
-                                      color: Colors.grey,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      "Location set",
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.grey[600],
-                                      ),
-                                    ),
-                                  ],
+                child: GestureDetector(
+                  onTap: () => _showEditActivityDialog(context, item),
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 24),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.05),
+                          blurRadius: 10,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.title,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
+                              const SizedBox(height: 4),
+                              Text(
+                                DateFormat('HH:mm').format(item.time),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                              if (item.latitude != 0 && item.longitude != 0)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.location_on,
+                                        size: 12,
+                                        color: Colors.grey,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        "Location set",
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey[600],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(
+                                Icons.edit_outlined,
+                                color: AppColors.secondary,
+                              ),
+                              onPressed: () =>
+                                  _showEditActivityDialog(context, item),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                color: Colors.red,
+                              ),
+                              onPressed: () {
+                                repo.deleteActivity(widget.trip.id, item.id);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text("Activity removed"),
+                                  ),
+                                );
+                              },
+                            ),
                           ],
                         ),
-                      ),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: Colors.red,
-                        ),
-                        onPressed: () {
-                          repo.deleteActivity(widget.trip.id, item.id);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text("Activity removed")),
-                          );
-                        },
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -350,6 +376,24 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
       default:
         return Icons.place;
     }
+  }
+
+  // --- DIALOG PENTRU EDITARE ACTIVITATE ---
+  void _showEditActivityDialog(BuildContext context, Activity activity) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return _EditActivityForm(
+          tripId: widget.trip.id,
+          activity: activity,
+          onActivityUpdated: () => Navigator.pop(ctx),
+        );
+      },
+    );
   }
 
   // --- MODAL CU 2 TAB-URI: MANUAL & WISHLIST ---
@@ -620,6 +664,213 @@ class _ManualActivityFormState extends State<_ManualActivityForm> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text("Added ${activity.title} to trip!")),
       );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please enter an activity name")),
+      );
+    }
+  }
+}
+
+/// Widget stateful pentru editarea unei activități existente
+class _EditActivityForm extends StatefulWidget {
+  final String tripId;
+  final Activity activity;
+  final VoidCallback onActivityUpdated;
+
+  const _EditActivityForm({
+    required this.tripId,
+    required this.activity,
+    required this.onActivityUpdated,
+  });
+
+  @override
+  State<_EditActivityForm> createState() => _EditActivityFormState();
+}
+
+class _EditActivityFormState extends State<_EditActivityForm> {
+  late final TextEditingController _titleController;
+  late TimeOfDay _selectedTime;
+  late String _selectedType;
+  LatLng? _pickedLocation;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: widget.activity.title);
+    _selectedTime = TimeOfDay(
+      hour: widget.activity.time.hour,
+      minute: widget.activity.time.minute,
+    );
+    _selectedType = widget.activity.type;
+    if (widget.activity.latitude != 0 && widget.activity.longitude != 0) {
+      _pickedLocation = LatLng(
+        widget.activity.latitude,
+        widget.activity.longitude,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 8),
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              "Edit Activity",
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 20),
+            TextField(
+              controller: _titleController,
+              decoration: const InputDecoration(
+                labelText: 'Activity Name',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.edit),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text("Time: ${_selectedTime.format(context)}"),
+                    leading: const Icon(Icons.access_time),
+                    onTap: () async {
+                      final picked = await showTimePicker(
+                        context: context,
+                        initialTime: _selectedTime,
+                      );
+                      if (picked != null) {
+                        setState(() => _selectedTime = picked);
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                DropdownButton<String>(
+                  value: _selectedType,
+                  items: const [
+                    DropdownMenuItem(value: 'other', child: Icon(Icons.place)),
+                    DropdownMenuItem(
+                      value: 'food',
+                      child: Icon(Icons.restaurant),
+                    ),
+                    DropdownMenuItem(
+                      value: 'museum',
+                      child: Icon(Icons.museum),
+                    ),
+                    DropdownMenuItem(
+                      value: 'transport',
+                      child: Icon(Icons.directions_bus),
+                    ),
+                  ],
+                  onChanged: (val) => setState(() => _selectedType = val!),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.map,
+                color: _pickedLocation == null
+                    ? Colors.grey
+                    : AppColors.success,
+              ),
+              title: Text(
+                _pickedLocation == null
+                    ? "Pick Location on Map"
+                    : "Location Selected ✅",
+                style: TextStyle(
+                  color: _pickedLocation == null
+                      ? Colors.black
+                      : AppColors.success,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+              onTap: () async {
+                final result = await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) =>
+                        LocationPickerScreen(initialLocation: _pickedLocation),
+                  ),
+                );
+                if (result != null && result is LatLng) {
+                  setState(() => _pickedLocation = result);
+                }
+              },
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.secondary,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+              ),
+              onPressed: _submitEdit,
+              child: const Text(
+                'Save Changes',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _submitEdit() {
+    if (_titleController.text.isNotEmpty) {
+      final now = DateTime.now();
+      final activityDate = DateTime(
+        widget.activity.time.year,
+        widget.activity.time.month,
+        widget.activity.time.day,
+        _selectedTime.hour,
+        _selectedTime.minute,
+      );
+
+      context.read<TripRepository>().updateActivity(
+        widget.tripId,
+        widget.activity.id,
+        title: _titleController.text,
+        time: activityDate,
+        type: _selectedType,
+        latitude: _pickedLocation?.latitude,
+        longitude: _pickedLocation?.longitude,
+      );
+
+      widget.onActivityUpdated();
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text("Activity updated!")));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text("Please enter an activity name")),
