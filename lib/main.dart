@@ -1,7 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:my_atlas/features/social/data/repositories/notification_repository.dart';
 import 'package:my_atlas/features/social/data/repositories/post_repository.dart';
@@ -13,6 +11,9 @@ import 'features/discover/domain/repositories/map_repository.dart';
 import 'features/discover/data/repositories/map_repository_impl.dart';
 
 import 'core/constants/app_colors.dart';
+
+// --- IMPORTS SERVICES (NEW - Self-hosted backend) ---
+import 'features/auth/data/datasources/auth_api_service.dart';
 
 // --- IMPORTS REPOSITORIES ---
 import 'features/auth/data/repositories/auth_repository_impl.dart';
@@ -36,17 +37,27 @@ import 'navigation/main_navigation.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
+  
+  // Încarcă variabilele de mediu (.env)
   await dotenv.load(fileName: ".env");
-
-  FirebaseFirestore.instance.settings = const Settings(
-    persistenceEnabled: true,
-    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
-  );
+  
+  // Inițializează serviciile backend (self-hosted)
+  await _initializeServices();
 
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
   runApp(const AtlasApp());
+}
+
+/// Inițializează serviciile pentru backend-ul self-hosted
+Future<void> _initializeServices() async {
+  print("LOG: 🚀 Inițializez serviciile backend...");
+  
+  // Verificăm dacă avem un token salvat și validăm sesiunea
+  final authService = AuthApiService();
+  await authService.initializeFromStorage();
+  
+  print("LOG: ✅ Servicii backend inițializate");
 }
 
 class AtlasApp extends StatelessWidget {

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:my_atlas/features/discover/data/datasources/mapbox_service.dart';
+import 'package:my_atlas/features/discover/data/datasources/places_api_service.dart';
 import 'package:my_atlas/features/trips/domain/repositories/trip_repository.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../domain/entities/activity.dart';
@@ -16,7 +16,7 @@ class ExploreRegionScreen extends StatefulWidget {
 
 class _ExploreRegionScreenState extends State<ExploreRegionScreen> {
   final TextEditingController _cityController = TextEditingController();
-  final MapboxService _mapboxService = MapboxService();
+  final PlacesApiService _placesService = PlacesApiService();
   
   List<Activity> _places = [];
   bool _isLoading = false;
@@ -40,14 +40,14 @@ class _ExploreRegionScreenState extends State<ExploreRegionScreen> {
     FocusScope.of(context).unfocus();
 
     try {
-      // 1. Găsim coordonatele (pentru a avea "proximity" corect)
-      final coords = await _mapboxService.getCityCoordinates(_cityController.text);
+      // 1. Găsim coordonatele orașului
+      final coords = await _placesService.getCityCoordinates(_cityController.text);
       
       if (coords != null) {
-        // 2. Căutăm locuri folosind STRATEGIA NOUĂ: "museum in London"
-        final results = await _mapboxService.getPlaces(
-          query: _activeQuery,           // ex: "museum"
-          cityName: _cityController.text,// ex: "London"
+        // 2. Căutăm locuri folosind backend-ul nostru OSM
+        final results = await _placesService.getPlacesInCity(
+          query: _activeQuery,
+          cityName: _cityController.text,
           lat: coords['lat']!, 
           lon: coords['lon']!
         );

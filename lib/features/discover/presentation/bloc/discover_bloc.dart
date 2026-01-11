@@ -41,14 +41,20 @@ class DiscoverBloc extends Bloc<DiscoverEvent, DiscoverState> {
     final currentCenter = event.bounds.center;
 
     // --- ANTI-SPAM LOGIC ---
+    // Reducem pragul la 500m pentru a permite refresh mai des când te miști
     if (_lastFetchCenter != null) {
-      final distance = const Distance().as(LengthUnit.Kilometer, _lastFetchCenter!, currentCenter);
+      final distanceMeters = const Distance().as(LengthUnit.Meter, _lastFetchCenter!, currentCenter);
       bool zoomChanged = false;
       if (state is DiscoverLoaded) {
-        zoomChanged = ((state as DiscoverLoaded).zoom - event.zoom).abs() > 1.0;
+        zoomChanged = ((state as DiscoverLoaded).zoom - event.zoom).abs() > 0.5;
       }
-      // Dacă ne-am mișcat puțin (<2km) și zoom-ul e cam la fel, nu facem request.
-      if (distance < 2.0 && !zoomChanged) return;
+      // Dacă ne-am mișcat puțin (<500m) și zoom-ul e cam la fel, nu facem request.
+      // La zoom mare (13+), 500m e suficient pentru a vedea locuri noi
+      if (distanceMeters < 500 && !zoomChanged) {
+        print("⏭️ [ATLAS] Skipping fetch - moved only ${distanceMeters.toStringAsFixed(0)}m");
+        return;
+      }
+      print("🔄 [ATLAS] Fetching - moved ${distanceMeters.toStringAsFixed(0)}m or zoom changed: $zoomChanged");
     }
     _lastFetchCenter = currentCenter;
     // -----------------------

@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 class PostItem {
   final String imageUrl;
   final String locationName;
@@ -45,10 +43,11 @@ class PostModel {
   final String mainTitle;
   final int likes;
   final List<String> likedBy;
+  final bool isLiked; // Adăugat pentru a urmări dacă userul curent a dat like
   final DateTime timestamp;
   final String country;
   final String type;
-  final bool isPrivate; // 👈 CÂMP NOU
+  final bool isPrivate;
 
   PostModel({
     required this.id,
@@ -59,15 +58,20 @@ class PostModel {
     required this.mainTitle,
     required this.likes,
     required this.likedBy,
+    this.isLiked = false,
     required this.timestamp,
     this.country = 'Unknown',
     this.type = 'single',
-    this.isPrivate = false, // 👈
+    this.isPrivate = false,
   });
 
-  factory PostModel.fromSnapshot(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>;
-    
+  /// Factory pentru parsing din JSON (backend NestJS)
+  factory PostModel.fromJson(Map<String, dynamic> json) {
+    return PostModel.fromMap(json, json['id'] ?? '');
+  }
+
+  /// Factory unificat pentru parsing
+  factory PostModel.fromMap(Map<String, dynamic> data, String id) {
     List<PostItem> parsedItems = [];
     if (data['items'] != null) {
       parsedItems = (data['items'] as List)
@@ -75,19 +79,50 @@ class PostModel {
           .toList();
     }
 
+    // Parse timestamp - suportă atât String cât și alte formate
+    DateTime parsedTimestamp;
+    final timestampData = data['timestamp'] ?? data['createdAt'];
+    if (timestampData is String) {
+      parsedTimestamp = DateTime.tryParse(timestampData) ?? DateTime.now();
+    } else if (timestampData is DateTime) {
+      parsedTimestamp = timestampData;
+    } else {
+      parsedTimestamp = DateTime.now();
+    }
+
     return PostModel(
-      id: doc.id,
+      id: id,
       userId: data['userId'] ?? '',
       userName: data['userName'] ?? 'Unknown',
       userPhoto: data['userPhoto'] ?? '',
       items: parsedItems,
       mainTitle: data['mainTitle'] ?? '',
-      likes: data['likes'] ?? 0,
-      likedBy: List<String>.from(data['likedBy'] ?? []), 
-      timestamp: (data['timestamp'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      likes: data['likes'] ?? data['likesCount'] ?? 0,
+      likedBy: List<String>.from(data['likedBy'] ?? []),
+      isLiked: data['isLiked'] ?? false,
+      timestamp: parsedTimestamp,
       country: data['country'] ?? 'Unknown',
       type: data['type'] ?? 'single',
-      isPrivate: data['isPrivate'] ?? false, // 👈 Citim din DB
+      isPrivate: data['isPrivate'] ?? false,
     );
+  }
+
+  /// Conversie în Map pentru salvare
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'userId': userId,
+      'userName': userName,
+      'userPhoto': userPhoto,
+      'items': items.map((i) => i.toMap()).toList(),
+      'mainTitle': mainTitle,
+      'likes': likes,
+      'likedBy': likedBy,
+      'isLiked': isLiked,
+      'timestamp': timestamp.toIso8601String(),
+      'country': country,
+      'type': type,
+      'isPrivate': isPrivate,
+    };
   }
 }

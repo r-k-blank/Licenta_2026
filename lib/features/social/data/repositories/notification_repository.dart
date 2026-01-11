@@ -1,50 +1,112 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
+import '../datasources/notification_api_service.dart';
+import '../datasources/user_api_service.dart';
 
 class NotificationRepository {
-  final FirebaseFirestore _firestore;
-  final FirebaseAuth _auth;
+  final NotificationApiService _notificationApi = NotificationApiService();
+  final UserApiService _userApi = UserApiService();
+  
+  // Cache local
+  List<NotificationModel> _cachedNotifications = [];
+  final _notificationsController = StreamController<List<NotificationModel>>.broadcast();
 
-  NotificationRepository({FirebaseFirestore? firestore, FirebaseAuth? auth})
-      : _firestore = firestore ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance;
+  NotificationRepository();
 
-  String get _currentUserId => _auth.currentUser?.uid ?? '';
+  Stream<List<NotificationModel>> getNotifications() {
+    _loadNotifications();
+    return _notificationsController.stream;
+  }
 
-  Stream<QuerySnapshot> getNotifications() {
-    return _firestore
-        .collection('users')
-        .doc(_currentUserId)
-        .collection('notifications')
-        .orderBy('timestamp', descending: true)
-        .limit(50)
-        .snapshots();
+  Future<void> _loadNotifications() async {
+    final notifications = await _notificationApi.getNotifications();
+    _cachedNotifications = notifications;
+    _notificationsController.add(_cachedNotifications);
+  }
+
+  Future<void> refreshNotifications() async {
+    await _loadNotifications();
+  }
+
+  Future<int> getUnreadCount() async {
+    return await _notificationApi.getUnreadCount();
   }
 
   Future<void> acceptFollowRequest(String requesterId, String notificationId) async {
-    final batch = _firestore.batch();
+    // 1. Accept follow request via user API
+    final success = await _userApi.acceptFollowRequest(requesterId);
     
-    // 1. Add to followers/following
-    batch.set(_firestore.collection('users').doc(_currentUserId).collection('followers').doc(requesterId), 
-      {'timestamp': FieldValue.serverTimestamp()});
-    batch.set(_firestore.collection('users').doc(requesterId).collection('following').doc(_currentUserId), 
-      {'timestamp': FieldValue.serverTimestamp()});
+    if (success) {
+      // 2. Update notification status
+      await _notificationApi.updateStatus(notificationId, 'accepted');
       
-    // 2. Delete Request
-    batch.delete(_firestore.collection('users').doc(_currentUserId).collection('requests').doc(requesterId));
-    
-    // 3. Update Notification
-    batch.update(_firestore.collection('users').doc(_currentUserId).collection('notifications').doc(notificationId), 
-      {'status': 'accepted'});
-
-    await batch.commit();
+      // 3. Update local cache
+      final index = _cachedNotifications.indexWhere((n) => n.id == notificationId);
+      if (index != -1) {
+        _cachedNotifications[index] = NotificationModel(
+          id: _cachedNotifications[index].id,
+          type: _cachedNotifications[index].type,
+          message: _cachedNotifications[index].message,
+          fromId: _cachedNotifications[index].fromId,
+          fromName: _cachedNotifications[index].fromName,
+          fromPhoto: _cachedNotifications[index].fromPhoto,
+          isRead: true,
+          status: 'accepted',
+          createdAt: _cachedNotifications[index].createdAt,
+        );
+        _notificationsController.add(_cachedNotifications);
+      }
+    }
   }
 
   Future<void> declineFollowRequest(String requesterId, String notificationId) async {
-    final batch = _firestore.batch();
-    batch.delete(_firestore.collection('users').doc(_currentUserId).collection('requests').doc(requesterId));
-    batch.update(_firestore.collection('users').doc(_currentUserId).collection('notifications').doc(notificationId), 
-      {'status': 'declined'});
-    await batch.commit();
+    // 1. Reject follow request via user API
+    final success = await _userApi.rejectFollowRequest(requesterId);
+    
+    if (success) {
+      // 2. Update notification status
+      await _notificationApi.updateStatus(notificationId, 'declined');
+      
+      // 3. Update local cache
+      final index = _cachedNotifications.indexWhere((n) => n.id == notificationId);
+      if (index != -1) {
+        _cachedNotifications[index] = NotificationModel(
+          id: _cachedNotifications[index].id,
+          type: _cachedNotifications[index].type,
+          message: _cachedNotifications[index].message,
+          fromId: _cachedNotifications[index].fromId,
+          fromName: _cachedNotifications[index].fromName,
+          fromPhoto: _cachedNotifications[index].fromPhoto,
+          isRead: true,
+          status: 'declined',
+          createdAt: _cachedNotifications[index].createdAt,
+        );
+        _notificationsController.add(_cachedNotifications);
+      }
+    }
+  }
+
+  Future<void> markAsRead(String notificationId) async {
+    await _notificationApi.markAsRead(notificationId);
+  }
+
+  Future<void> markAllAsRead() async {
+    await _notificationApi.markAllAsRead();
+    // Update local cache
+    _cachedNotifications = _cachedNotifications.map((n) => NotificationModel(
+      id: n.id,
+      type: n.type,
+      message: n.message,
+      fromId: n.fromId,
+      fromName: n.fromName,
+      fromPhoto: n.fromPhoto,
+      isRead: true,
+      status: n.status,
+      createdAt: n.createdAt,
+    )).toList();
+    _notificationsController.add(_cachedNotifications);
+  }
+
+  void dispose() {
+    _notificationsController.close();
   }
 }

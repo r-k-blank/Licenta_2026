@@ -1,156 +1,148 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
+import '../datasources/trip_api_service.dart';
 import '../../domain/entities/trip.dart';
-import '../models/trip_model.dart';
 import '../../domain/entities/activity.dart';
 import '../../domain/repositories/trip_repository.dart';
 
 class TripRepositoryImpl implements TripRepository {
-  final FirebaseFirestore _firestore;
-  final FirebaseAuth _auth;
+  final TripApiService _tripApi = TripApiService();
+  
+  // Cache local pentru trips și activities
+  List<Trip> _cachedTrips = [];
+  final Map<String, List<Activity>> _cachedActivities = {};
+  List<Activity> _cachedWishlist = [];
+  
+  // StreamControllers pentru compatibilitate cu Streams
+  final _tripsController = StreamController<List<Trip>>.broadcast();
+  final Map<String, StreamController<List<Activity>>> _activityControllers = {};
+  final _wishlistController = StreamController<List<Activity>>.broadcast();
 
-  TripRepositoryImpl({
-    FirebaseFirestore? firestore,
-    FirebaseAuth? auth,
-  })  : _firestore = firestore ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance;
-
-  String get _userId => _auth.currentUser?.uid ?? '';
+  TripRepositoryImpl();
 
   @override
   Stream<List<Trip>> getTrips() {
-    if (_userId.isEmpty) return Stream.value([]);
+    _loadTrips();
+    return _tripsController.stream;
+  }
 
-    return _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('trips')
-        .orderBy('startDate', descending: false)
-        .snapshots()
-        .map((snapshot) {
-      return snapshot.docs.map((doc) => TripModel.fromSnapshot(doc)).toList();
-    });
+  Future<void> _loadTrips() async {
+    final trips = await _tripApi.getTrips();
+    _cachedTrips = trips;
+    _tripsController.add(_cachedTrips);
   }
 
   @override
   Future<void> addTrip(String title, DateTime date, double budget) async {
-    if (_userId.isEmpty) return;
-
-    final randomImage = 'https://picsum.photos/seed/${DateTime.now().millisecondsSinceEpoch}/500/300';
-
-    final trip = TripModel(
-      id: '',
+    final trip = await _tripApi.createTrip(
       title: title,
       startDate: date,
-      imageUrl: randomImage,
       budget: budget,
     );
-
-    await _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('trips')
-        .add(trip.toJson());
+    
+    if (trip != null) {
+      _cachedTrips.add(trip);
+      _cachedTrips.sort((a, b) => a.startDate.compareTo(b.startDate));
+      _tripsController.add(_cachedTrips);
+    }
   }
 
   @override
   Future<void> deleteTrip(String tripId) async {
-    if (_userId.isEmpty) return;
-    await _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('trips')
-        .doc(tripId)
-        .delete();
+    final success = await _tripApi.deleteTrip(tripId);
+    if (success) {
+      _cachedTrips.removeWhere((t) => t.id == tripId);
+      _tripsController.add(_cachedTrips);
+    }
   }
 
   @override
   Stream<List<Activity>> getActivities(String tripId) {
-    if (_userId.isEmpty) return Stream.value([]);
+    if (!_activityControllers.containsKey(tripId)) {
+      _activityControllers[tripId] = StreamController<List<Activity>>.broadcast();
+    }
+    _loadActivities(tripId);
+    return _activityControllers[tripId]!.stream;
+  }
 
-    return _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('trips')
-        .doc(tripId)
-        .collection('activities')
-        .orderBy('time', descending: false)
-        .snapshots()
-        .map((snapshot) {
-      return snapshot.docs
-          .map((doc) => Activity.fromJson(doc.data(), doc.id))
-          .toList();
-    });
+  Future<void> _loadActivities(String tripId) async {
+    final activities = await _tripApi.getActivities(tripId);
+    _cachedActivities[tripId] = activities;
+    _activityControllers[tripId]?.add(activities);
   }
 
   @override
   Future<void> addActivity(String tripId, Activity activity) async {
-    await _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('trips')
-        .doc(tripId)
-        .collection('activities')
-        .add(activity.toJson());
+    final newActivity = await _tripApi.addActivity(
+      tripId,
+      title: activity.title,
+      description: activity.description,
+      time: activity.time,
+      latitude: activity.latitude,
+      longitude: activity.longitude,
+      imageUrl: activity.imageUrl,
+    );
+    
+    if (newActivity != null) {
+      _cachedActivities[tripId] ??= [];
+      _cachedActivities[tripId]!.add(newActivity);
+      _cachedActivities[tripId]!.sort((a, b) => a.time.compareTo(b.time));
+      _activityControllers[tripId]?.add(_cachedActivities[tripId]!);
+    }
   }
 
   @override
   Future<void> deleteActivity(String tripId, String activityId) async {
-    await _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('trips')
-        .doc(tripId)
-        .collection('activities')
-        .doc(activityId)
-        .delete();
+    final success = await _tripApi.deleteActivity(activityId);
+    if (success) {
+      _cachedActivities[tripId]?.removeWhere((a) => a.id == activityId);
+      _activityControllers[tripId]?.add(_cachedActivities[tripId] ?? []);
+    }
   }
 
-  // --- WISHLIST LOGIC (UPDATED) ---
+  // --- WISHLIST ---
 
   @override
   Future<void> addToWishlist(Activity activity) async {
-    if (_userId.isEmpty) return;
-    
-    // Folosim TITLUL ca ID pentru a evita duplicatele și a permite toggle ușor
-    // Curățăm titlul de caractere ciudate care nu merg în ID-uri
-    final cleanId = activity.title.replaceAll(RegExp(r'[^\w\s]+'), '').trim();
-
-    await _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('wishlist')
-        .doc(cleanId) 
-        .set(activity.toJson());
+    final success = await _tripApi.addToWishlist(activity);
+    if (success) {
+      // Verificăm dacă nu există deja
+      if (!_cachedWishlist.any((w) => w.title == activity.title)) {
+        _cachedWishlist.insert(0, activity);
+        _wishlistController.add(_cachedWishlist);
+      }
+    }
   }
 
-  // Funcție nouă pentru ștergere (Toggle)
   Future<void> removeFromWishlist(String title) async {
-    if (_userId.isEmpty) return;
-    final cleanId = title.replaceAll(RegExp(r'[^\w\s]+'), '').trim();
-
-    await _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('wishlist')
-        .doc(cleanId)
-        .delete();
+    final success = await _tripApi.removeFromWishlist(title);
+    if (success) {
+      _cachedWishlist.removeWhere((w) => w.title == title);
+      _wishlistController.add(_cachedWishlist);
+    }
   }
 
   @override
   Stream<List<Activity>> getWishlist() {
-    if (_userId.isEmpty) return Stream.value([]);
-    
-    return _firestore
-        .collection('users')
-        .doc(_userId)
-        .collection('wishlist')
-        .orderBy('time', descending: true)
-        .snapshots()
-        .map((snapshot) {
-          return snapshot.docs
-              .map((doc) => Activity.fromJson(doc.data(), doc.id))
-              .toList();
-        });
+    _loadWishlist();
+    return _wishlistController.stream;
+  }
+
+  Future<void> _loadWishlist() async {
+    final wishlist = await _tripApi.getWishlist();
+    _cachedWishlist = wishlist;
+    _wishlistController.add(_cachedWishlist);
+  }
+
+  Future<bool> isInWishlist(String title) async {
+    return await _tripApi.isInWishlist(title);
+  }
+
+  /// Închide toate stream-urile
+  void dispose() {
+    _tripsController.close();
+    for (var controller in _activityControllers.values) {
+      controller.close();
+    }
+    _wishlistController.close();
   }
 }

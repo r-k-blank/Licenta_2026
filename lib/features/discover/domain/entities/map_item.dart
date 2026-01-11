@@ -1,4 +1,5 @@
 import 'package:latlong2/latlong.dart';
+import '../../data/models/place_model.dart'; // Import PlaceModel
 import '../../../social/data/models/post_model.dart';
 import '../../../trips/domain/entities/activity.dart';
 
@@ -9,6 +10,17 @@ sealed class MapItem {
   final LatLng location;
 
   const MapItem({required this.id, required this.location});
+}
+
+/// Reprezintă o locație din PostGIS (Backend Propriu)
+class MapItemPlace extends MapItem {
+  final PlaceModel place;
+
+  MapItemPlace({required this.place})
+      : super(
+          id: 'place_${place.id}',
+          location: LatLng(place.latitude, place.longitude),
+        );
 }
 
 /// Reprezintă o postare a unui utilizator (din Social)

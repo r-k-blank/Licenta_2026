@@ -1,13 +1,12 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/post_model.dart';
 import '../widgets/feed_post_card.dart';
 
 class UserPostsFeedScreen extends StatefulWidget {
-  final List<DocumentSnapshot> posts; // Lista de documente din Firebase
-  final int initialIndex;             // Poziția pe care ai dat click (0, 1, 2...)
-  final String userName;              // Numele userului (pentru AppBar)
+  final List<PostModel> posts; // Lista de posturi (deja parsate)
+  final int initialIndex;       // Poziția pe care ai dat click (0, 1, 2...)
+  final String userName;        // Numele userului (pentru AppBar)
 
   const UserPostsFeedScreen({
     super.key,
@@ -50,7 +49,6 @@ class _UserPostsFeedScreenState extends State<UserPostsFeedScreen> {
         ),
         backgroundColor: Colors.white,
         elevation: 0,
-        // Săgeata înapoi apare automat ('automaticallyImplyLeading: true' e default)
         iconTheme: const IconThemeData(color: AppColors.primary),
       ),
       body: ListView.builder(
@@ -58,10 +56,7 @@ class _UserPostsFeedScreenState extends State<UserPostsFeedScreen> {
         padding: const EdgeInsets.only(top: 10),
         itemCount: widget.posts.length,
         itemBuilder: (context, index) {
-          final doc = widget.posts[index];
-          // Convertim documentul în PostModel
-          final post = PostModel.fromSnapshot(doc);
-          
+          final post = widget.posts[index];
           return FeedPostCard(post: post);
         },
       ),

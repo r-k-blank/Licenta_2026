@@ -25,13 +25,10 @@ class _FeedPostCardState extends State<FeedPostCard> {
   @override
   void initState() {
     super.initState();
-    // 1. Luăm userul curent
-    final currentUser = context.read<AuthRepository>().currentUser;
+    // Folosim isLiked direct din modelul postării
+    _isLiked = widget.post.isLiked;
 
-    // 2. Verificăm dacă ID-ul meu este în lista celor care au dat like
-    _isLiked = widget.post.likedBy.contains(currentUser.id);
-
-    // 3. Setăm numărul inițial
+    // Setăm numărul inițial
     _likeCount = widget.post.likes;
   }
 

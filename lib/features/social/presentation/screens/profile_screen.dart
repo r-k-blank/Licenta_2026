@@ -1,9 +1,9 @@
 import 'dart:convert';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:my_atlas/features/settings/settings_screen.dart';
 import 'package:my_atlas/features/social/data/repositories/user_repository.dart';
+import 'package:my_atlas/features/social/data/repositories/post_repository.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../features/auth/domain/repositories/auth_repository.dart';
 import '../../../../features/auth/presentation/bloc/auth_bloc.dart';
@@ -62,22 +62,14 @@ class ProfileScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseFirestore.instance
-            .collection('users')
-            .doc(authUser.id)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final data = snapshot.data!.data() as Map<String, dynamic>?;
-          final String? photoData = data?['photoUrl'] ?? authUser.photoUrl;
-          final String displayName = data?['name'] ?? authUser.name;
+      body: Builder(
+        builder: (context) {
+          // Luăm datele direct din authUser (care vine din backend)
+          final String? photoData = authUser.photoUrl;
+          final String displayName = authUser.name;
           final String displayEmail = authUser.email;
-          final List<dynamic> visitedCountries =
-              data?['visitedCountries'] ?? [];
+          // TODO: visitedCountries ar trebui să vină din profil
+          final List<dynamic> visitedCountries = [];
           final int countriesCount = visitedCountries.length;
 
           return SingleChildScrollView(
@@ -209,93 +201,92 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
 
-                // 👇 GRID VIEW CU ERROR HANDLING ROBUST
-                StreamBuilder<QuerySnapshot>(
-                  stream: FirebaseFirestore.instance
-                      .collection('posts')
-                      .where('userId', isEqualTo: authUser.id)
-                      .orderBy('timestamp', descending: true)
-                      .snapshots(),
-                  builder: (context, snapshot) {
-                    // 1. Verificăm Erorile (Ex: Missing Index)
-                    if (snapshot.hasError) {
-                      print("Eroare Grid: ${snapshot.error}");
-                      return Padding(
-                        padding: const EdgeInsets.all(16.0),
-                        child: Text(
-                          "Setup needed: Check Debug Console for Index Link.",
-                          style: TextStyle(color: Colors.red[800]),
-                          textAlign: TextAlign.center,
-                        ),
-                      );
-                    }
+                // 👇 GRID VIEW CU POSTS DIN BACKEND
+                Builder(
+                  builder: (context) {
+                    final postRepo = context.read<PostRepository>();
+                    return FutureBuilder<List<PostModel>>(
+                      future: postRepo.getMyPosts(),
+                      builder: (context, snapshot) {
+                        // 1. Verificăm Erorile
+                        if (snapshot.hasError) {
+                          print("Eroare Grid: ${snapshot.error}");
+                          return Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Text(
+                              "Error loading posts: ${snapshot.error}",
+                              style: TextStyle(color: Colors.red[800]),
+                              textAlign: TextAlign.center,
+                            ),
+                          );
+                        }
 
-                    // 2. Loading
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
+                        // 2. Loading
+                        if (snapshot.connectionState == ConnectionState.waiting) {
+                          return const Center(child: CircularProgressIndicator());
+                        }
 
-                    final docs = snapshot.data?.docs ?? [];
-                    if (docs.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.all(20.0),
-                        child: Text(
-                          "No adventures yet. Create your first post!",
-                        ),
-                      );
-                    }
+                        final posts = snapshot.data ?? [];
+                        if (posts.isEmpty) {
+                          return const Padding(
+                            padding: EdgeInsets.all(20.0),
+                            child: Text(
+                              "No adventures yet. Create your first post!",
+                            ),
+                          );
+                        }
 
-                    return GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            crossAxisSpacing: 8,
-                            mainAxisSpacing: 8,
-                            childAspectRatio: 1,
-                          ),
-                      itemCount: docs.length,
-                      itemBuilder: (context, index) {
-                        try {
-                          final post = PostModel.fromSnapshot(docs[index]);
-                          final imageUrl = post.items.isNotEmpty
-                              ? post.items.first.imageUrl
-                              : '';
+                        return GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 3,
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
+                                childAspectRatio: 1,
+                              ),
+                          itemCount: posts.length,
+                          itemBuilder: (context, index) {
+                            try {
+                              final post = posts[index];
+                              final imageUrl = post.items.isNotEmpty
+                                  ? post.items.first.imageUrl
+                                  : '';
 
-                          return GestureDetector(
-                            // 👈 ADĂUGAT GESTURE DETECTOR
-                            onTap: () {
-                              // Navigăm la ecranul de Feed cu toate postările
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => UserPostsFeedScreen(
-                                    posts: docs, // Trimitem toată lista
-                                    initialIndex:
-                                        index, // Trimitem indexul curent
-                                    userName: displayName,
+                              return GestureDetector(
+                                onTap: () {
+                                  // Navigăm la ecranul de Feed cu toate postările
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) => UserPostsFeedScreen(
+                                        posts: posts, // Trimitem toată lista
+                                        initialIndex: index,
+                                        userName: displayName,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(8),
+                                    color: Colors.grey[200],
+                                    image: imageUrl.isNotEmpty
+                                        ? DecorationImage(
+                                            image: NetworkImage(imageUrl),
+                                            fit: BoxFit.cover,
+                                          )
+                                        : null,
                                   ),
                                 ),
                               );
-                            },
-                            child: Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(8),
-                                color: Colors.grey[200],
-                                image: imageUrl.isNotEmpty
-                                    ? DecorationImage(
-                                        image: NetworkImage(imageUrl),
-                                        fit: BoxFit.cover,
-                                      )
-                                    : null,
-                              ),
-                            ),
-                          );
-                        } catch (e) {
-                          return Container(color: Colors.red.withOpacity(0.1));
-                        }
+                            } catch (e) {
+                              return Container(color: Colors.red.withOpacity(0.1));
+                            }
+                          },
+                        );
                       },
                     );
                   },

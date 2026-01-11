@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../domain/entities/trip.dart';
 
 class TripModel extends Trip {
@@ -10,27 +9,24 @@ class TripModel extends Trip {
     required super.budget,
   });
 
-  // Din Firebase în Dart
-  factory TripModel.fromSnapshot(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>;
+  // Din JSON în Dart (pentru API)
+  factory TripModel.fromJson(Map<String, dynamic> json) {
     return TripModel(
-      id: doc.id,
-      title: data['title'] ?? 'Untitled Trip',
-      // Convertim Timestamp-ul din Firebase în DateTime
-      startDate: (data['startDate'] as Timestamp).toDate(),
-      imageUrl: data['imageUrl'] ?? 'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1',
-      budget: (data['budget'] as num?)?.toDouble() ?? 0.0,
+      id: json['id'] ?? '',
+      title: json['title'] ?? 'Untitled Trip',
+      startDate: DateTime.parse(json['startDate']),
+      imageUrl: json['imageUrl'] ?? 'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1',
+      budget: (json['budget'] as num?)?.toDouble() ?? 0.0,
     );
   }
 
-  // Din Dart în Firebase
+  // Din Dart în JSON (pentru API)
   Map<String, dynamic> toJson() {
     return {
       'title': title,
-      'startDate': Timestamp.fromDate(startDate),
+      'startDate': startDate.toIso8601String(),
       'imageUrl': imageUrl,
       'budget': budget,
-      'createdAt': FieldValue.serverTimestamp(),
     };
   }
 }

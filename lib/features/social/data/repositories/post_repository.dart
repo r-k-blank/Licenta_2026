@@ -1,78 +1,52 @@
+import 'dart:async';
 import 'dart:io';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import '../../../../core/services/cloudinary_service.dart';
+import '../datasources/post_api_service.dart';
 import '../../../discover/data/datasources/mapbox_service.dart';
 import '../../../../features/trips/domain/entities/trip.dart';
 import '../../../../features/trips/domain/entities/activity.dart';
 import '../models/post_model.dart';
 
+/// Repository pentru gestionarea postărilor
+/// Folosește backend-ul NestJS în loc de Firebase Firestore
 class PostRepository {
-  final FirebaseFirestore _firestore;
-  final FirebaseAuth _auth;
-  final CloudinaryService _cloudinary = CloudinaryService();
+  final PostApiService _postApi = PostApiService();
   final MapboxService _mapboxService = MapboxService();
 
-  PostRepository({FirebaseFirestore? firestore, FirebaseAuth? auth})
-      : _firestore = firestore ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance;
+  // Cache local pentru feed
+  List<PostModel> _cachedFeed = [];
+  final _feedController = StreamController<List<PostModel>>.broadcast();
 
-  // --- FEED ---
-  Stream<List<PostModel>> getCommunityFeed() async* {
-    final user = _auth.currentUser;
-    if (user == null) {
-      yield [];
-      return;
+  PostRepository();
+
+  // ===== FEED (Stream pentru compatibilitate) =====
+  Stream<List<PostModel>> getCommunityFeed() {
+    // Încărcăm feed-ul inițial
+    _loadFeed();
+    return _feedController.stream;
+  }
+
+  Future<void> _loadFeed() async {
+    try {
+      final posts = await _postApi.getCommunityFeed();
+      _cachedFeed = posts;
+      _feedController.add(_cachedFeed);
+    } catch (e) {
+      print('❌ [PostRepo] Error loading feed: $e');
+      _feedController.add([]);
     }
-
-    // 1. Luăm lista de following
-    final followingSnapshot = await _firestore
-        .collection('users')
-        .doc(user.uid)
-        .collection('following')
-        .get();
-
-    final followingIds = followingSnapshot.docs.map((d) => d.id).toList();
-    followingIds.add(user.uid); // Mă includ pe mine
-
-    // 2. Ascultăm postările
-    yield* _firestore
-        .collection('posts')
-        .orderBy('timestamp', descending: true)
-        .snapshots()
-        .map((snapshot) {
-          return snapshot.docs
-              .map((doc) => PostModel.fromSnapshot(doc))
-              .where((post) {
-                // Filtrare Privacy
-                if (!post.isPrivate) return true;
-                if (followingIds.contains(post.userId)) return true;
-                return false;
-              })
-              .toList();
-        });
   }
 
-  // --- TRENDING ---
+  /// Reîmprospătează feed-ul (poate fi apelat manual)
+  Future<void> refreshFeed() async {
+    await _loadFeed();
+  }
+
+  // ===== TRENDING =====
   Future<List<PostModel>> getTrendingFeed() async {
-    final user = _auth.currentUser;
-    if (user == null) return [];
-
-    // Luăm ultimele 100 postări și le sortăm local după like-uri
-    final snapshot = await _firestore
-        .collection('posts')
-        .orderBy('timestamp', descending: true)
-        .limit(100)
-        .get();
-
-    final posts = snapshot.docs.map((doc) => PostModel.fromSnapshot(doc)).toList();
-    
-    // Sortare: Cele mai multe like-uri primele
-    posts.sort((a, b) => b.likes.compareTo(a.likes));
-    return posts;
+    return await _postApi.getTrendingFeed();
   }
 
-  // --- CREATE POST (SINGLE) ---
+  // ===== CREATE POST (SINGLE) =====
   Future<void> createPost({
     required File imageFile,
     required String description,
@@ -80,68 +54,39 @@ class PostRepository {
     required double latitude,
     required double longitude,
   }) async {
-    final user = _auth.currentUser;
-    if (user == null) return;
-
-    final userDoc = await _firestore.collection('users').doc(user.uid).get();
-    final isPrivate = userDoc.data()?['isPrivate'] ?? false;
-    final userName = userDoc.data()?['name'] ?? user.displayName ?? 'Explorer';
-    final userPhoto = userDoc.data()?['photoUrl'] ?? user.photoURL ?? '';
-
-    final imageUrl = await _cloudinary.uploadImage(imageFile);
-    if (imageUrl == null) throw Exception("Image upload failed");
-
+    // Detectăm țara
     String country = "Unknown";
     if (latitude != 0) {
       country = await _mapboxService.getCountryFromCoordinates(latitude, longitude) ?? "Unknown";
     }
 
-    final newPost = {
-      'userId': user.uid,
-      'userName': userName,
-      'userPhoto': userPhoto,
-      'mainTitle': location,
-      'items': [
-        {
-          'imageUrl': imageUrl,
-          'locationName': location,
-          'description': description,
-          'latitude': latitude,
-          'longitude': longitude,
-        }
-      ],
-      'likes': 0,
-      'likedBy': [],
-      'timestamp': FieldValue.serverTimestamp(),
-      'location': location,
-      'country': country,
-      'type': 'single',
-      'isPrivate': isPrivate,
-    };
+    final post = await _postApi.createPost(
+      imageFile: imageFile,
+      description: description,
+      location: location,
+      latitude: latitude,
+      longitude: longitude,
+      country: country,
+    );
 
-    await _firestore.collection('posts').add(newPost);
-    if (country != "Unknown") {
-      await _updateVisitedCountries(user.uid, country);
+    if (post != null) {
+      // Adăugăm postarea în cache și notificăm
+      _cachedFeed.insert(0, post);
+      _feedController.add(_cachedFeed);
+    } else {
+      throw Exception("Failed to create post");
     }
   }
 
-  // --- CREATE JOURNEY POST ---
+  // ===== CREATE JOURNEY POST =====
   Future<void> createJourneyPost({
     required Trip trip,
     required Map<String, File> photos,
     required Map<String, Activity> activities,
     required Map<String, String> descriptions,
   }) async {
-    final user = _auth.currentUser;
-    if (user == null) throw Exception("User not logged in");
-
-    final userDoc = await _firestore.collection('users').doc(user.uid).get();
-    final userData = userDoc.data();
-    final String userName = userData?['name'] ?? user.displayName ?? 'Explorer';
-    final String userPhoto = userData?['photoUrl'] ?? user.photoURL ?? '';
-
-    List<Map<String, dynamic>> itemsList = [];
-    Set<String> countriesFound = {}; // Set pentru țările unice din acest trip
+    Set<String> countriesFound = {};
+    List<PostItemData> items = [];
 
     for (var entry in photos.entries) {
       final activityId = entry.key;
@@ -149,115 +94,116 @@ class PostRepository {
       final activity = activities[activityId]!;
       final description = descriptions[activityId] ?? "";
 
-      final String? imageUrl = await _cloudinary.uploadImage(file);
+      items.add(PostItemData(
+        imageFile: file,
+        locationName: activity.title,
+        description: description,
+        latitude: activity.latitude,
+        longitude: activity.longitude,
+      ));
 
-      if (imageUrl != null) {
-        itemsList.add({
-          'imageUrl': imageUrl,
-          'locationName': activity.title,
-          'description': description,
-          'latitude': activity.latitude,
-          'longitude': activity.longitude,
-        });
-
-        // Încercăm să aflăm țara pentru fiecare punct (dacă sunt în țări diferite)
-        if (activity.latitude != 0) {
-          String? c = await _mapboxService.getCountryFromCoordinates(
-            activity.latitude,
-            activity.longitude,
-          );
-          if (c != null) countriesFound.add(c);
-        }
+      // Detectăm țara
+      if (activity.latitude != 0) {
+        String? c = await _mapboxService.getCountryFromCoordinates(
+          activity.latitude,
+          activity.longitude,
+        );
+        if (c != null) countriesFound.add(c);
       }
     }
 
-    if (itemsList.isEmpty) throw Exception("No photos uploaded");
+    if (items.isEmpty) throw Exception("No photos to upload");
 
-    // Luăm prima țară găsită ca "țara principală" a excursiei, sau "Multi-Country"
+    // Determinăm țara principală
     String mainCountry = countriesFound.isNotEmpty
         ? countriesFound.first
         : "Unknown";
     if (countriesFound.length > 1) mainCountry = "Multi-Country";
 
-    final newPost = {
-      'userId': user.uid,
-      'userName': userName,
-      'userPhoto': userPhoto,
-      'mainTitle': trip.title,
-      'items': itemsList,
-      'likes': 0,
-      'timestamp': FieldValue.serverTimestamp(),
-      'type': 'journey',
-      'country': mainCountry, // 👈
-    };
+    final post = await _postApi.createJourney(
+      title: trip.title,
+      items: items,
+      country: mainCountry,
+    );
 
-    await _firestore.collection('posts').add(newPost);
-
-    // Actualizăm țările vizitate
-    for (String c in countriesFound) {
-      await _updateVisitedCountries(user.uid, c);
-    }
-  }
-
-  // --- ACTIONS ---
-  Future<void> likePost(String postId, bool isLiked) async {
-    final user = _auth.currentUser;
-    if (user == null) return;
-
-    final docRef = _firestore.collection('posts').doc(postId);
-    if (isLiked) {
-      await docRef.update({
-        'likes': FieldValue.increment(1),
-        'likedBy': FieldValue.arrayUnion([user.uid]),
-      });
-      // Notificarea o vom trimite separat sau o integrăm aici dacă e simplă
-      _sendLikeNotification(postId, user);
+    if (post != null) {
+      _cachedFeed.insert(0, post);
+      _feedController.add(_cachedFeed);
     } else {
-      await docRef.update({
-        'likes': FieldValue.increment(-1),
-        'likedBy': FieldValue.arrayRemove([user.uid]),
-      });
+      throw Exception("Failed to create journey post");
     }
   }
 
+  // ===== LIKE/UNLIKE =====
+  Future<void> likePost(String postId, bool isLiked) async {
+    if (isLiked) {
+      await _postApi.likePost(postId);
+    } else {
+      await _postApi.unlikePost(postId);
+    }
+
+    // Actualizăm cache-ul local
+    final index = _cachedFeed.indexWhere((p) => p.id == postId);
+    if (index != -1) {
+      final post = _cachedFeed[index];
+      _cachedFeed[index] = PostModel(
+        id: post.id,
+        userId: post.userId,
+        userName: post.userName,
+        userPhoto: post.userPhoto,
+        items: post.items,
+        mainTitle: post.mainTitle,
+        likes: isLiked ? post.likes + 1 : post.likes - 1,
+        likedBy: post.likedBy, // Backend gestionează lista
+        isLiked: isLiked, // Actualizăm starea like
+        timestamp: post.timestamp,
+        country: post.country,
+        type: post.type,
+        isPrivate: post.isPrivate,
+      );
+      _feedController.add(_cachedFeed);
+    }
+  }
+
+  // ===== DELETE =====
   Future<void> deletePost(String postId) async {
-    await _firestore.collection('posts').doc(postId).delete();
-  }
-
-  Future<void> updatePost(String postId, List<PostItem> updatedItems) async {
-    final itemsMap = updatedItems.map((item) => item.toMap()).toList();
-    await _firestore.collection('posts').doc(postId).update({'items': itemsMap});
-  }
-
-  Stream<List<PostModel>> getPostsForLocation(String locationName) {
-    return _firestore.collection('posts')
-        .where('location', isEqualTo: locationName)
-        .limit(10)
-        .snapshots()
-        .map((s) => s.docs.map((d) => PostModel.fromSnapshot(d)).toList());
-  }
-
-  // Helpers interne
-  Future<void> _updateVisitedCountries(String userId, String country) async {
-    await _firestore.collection('users').doc(userId).set({
-      'visitedCountries': FieldValue.arrayUnion([country]),
-    }, SetOptions(merge: true));
-  }
-
-  Future<void> _sendLikeNotification(String postId, User currentUser) async {
-    final postDoc = await _firestore.collection('posts').doc(postId).get();
-    final ownerId = postDoc.data()?['userId'];
-    if (ownerId != null && ownerId != currentUser.uid) {
-      await _firestore.collection('users').doc(ownerId).collection('notifications').add({
-        'type': 'like',
-        'message': 'liked your photo.',
-        'fromId': currentUser.uid,
-        'fromName': currentUser.displayName ?? 'Someone',
-        'fromPhoto': currentUser.photoURL,
-        'relatedId': postId,
-        'timestamp': FieldValue.serverTimestamp(),
-        'isRead': false,
-      });
+    final success = await _postApi.deletePost(postId);
+    if (success) {
+      _cachedFeed.removeWhere((p) => p.id == postId);
+      _feedController.add(_cachedFeed);
     }
+  }
+
+  // ===== UPDATE =====
+  Future<void> updatePost(String postId, List<PostItem> updatedItems) async {
+    // Pentru moment, backend-ul nu suportă update de items
+    // Putem actualiza doar titlul
+    await _postApi.updatePost(postId);
+    await _loadFeed(); // Reîncărcăm feed-ul
+  }
+
+  // ===== GET POSTS BY LOCATION =====
+  Stream<List<PostModel>> getPostsForLocation(String locationName) {
+    // Returnăm un stream cu postările filtrate din cache
+    return _feedController.stream.map((posts) {
+      return posts.where((p) => 
+        p.items.any((item) => item.locationName.toLowerCase().contains(locationName.toLowerCase()))
+      ).take(10).toList();
+    });
+  }
+
+  // ===== GET USER POSTS =====
+  Future<List<PostModel>> getUserPosts(String userId) async {
+    return await _postApi.getUserPosts(userId);
+  }
+
+  // ===== GET MY POSTS =====
+  Future<List<PostModel>> getMyPosts() async {
+    return await _postApi.getMyPosts();
+  }
+
+  /// Închide stream-ul când nu mai e necesar
+  void dispose() {
+    _feedController.close();
   }
 }

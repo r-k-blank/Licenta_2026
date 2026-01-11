@@ -1,7 +1,7 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:my_atlas/features/social/data/repositories/notification_repository.dart';
+import 'package:my_atlas/features/social/data/datasources/notification_api_service.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../../../core/constants/app_colors.dart';
 
@@ -26,42 +26,38 @@ class NotificationsScreen extends StatelessWidget {
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.primary),
       ),
-      body: StreamBuilder<QuerySnapshot>(
+      body: StreamBuilder<List<NotificationModel>>(
         stream: repo.getNotifications(),
         builder: (context, snapshot) {
           if (!snapshot.hasData)
             return const Center(child: CircularProgressIndicator());
 
-          final docs = snapshot.data!.docs;
-          if (docs.isEmpty)
+          final notifications = snapshot.data!;
+          if (notifications.isEmpty)
             return const Center(child: Text("No notifications yet."));
 
           return ListView.builder(
-            itemCount: docs.length,
+            itemCount: notifications.length,
             itemBuilder: (context, index) {
-              final doc = docs[index]; // Avem nevoie de ID-ul documentului
-              final data = doc.data() as Map<String, dynamic>;
+              final notification = notifications[index];
 
-              final type = data['type'];
-              final fromName = data['fromName'] ?? 'Unknown';
-              final message = data['message'] ?? '';
-              final fromId = data['fromId'];
-              final timestamp = (data['timestamp'] as Timestamp?)?.toDate();
-
-              // Verificăm statusul acțiunii (pt cereri)
-              final actionStatus =
-                  data['status']; // 'accepted', 'declined', null
+              final type = notification.type;
+              final fromName = notification.fromName;
+              final message = notification.message;
+              final fromId = notification.fromId;
+              final timestamp = notification.createdAt;
+              final actionStatus = notification.status;
 
               return Container(
-                color: (data['isRead'] ?? false)
+                color: notification.isRead
                     ? Colors.white
                     : Colors.blue.withOpacity(0.05),
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundImage: data['fromPhoto'] != null
-                        ? NetworkImage(data['fromPhoto'])
+                    backgroundImage: notification.fromPhoto != null
+                        ? NetworkImage(notification.fromPhoto!)
                         : null,
-                    child: data['fromPhoto'] == null ? Text(fromName[0]) : null,
+                    child: notification.fromPhoto == null ? Text(fromName[0]) : null,
                   ),
                   title: RichText(
                     text: TextSpan(
@@ -76,7 +72,7 @@ class NotificationsScreen extends StatelessWidget {
                     ),
                   ),
                   subtitle: Text(
-                    timestamp != null ? timeago.format(timestamp) : 'Just now',
+                    timeago.format(timestamp),
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
 
@@ -97,7 +93,7 @@ class NotificationsScreen extends StatelessWidget {
                                       onPressed: () {
                                         repo.acceptFollowRequest(
                                           fromId,
-                                          doc.id,
+                                          notification.id,
                                         );
                                       },
                                     ),
@@ -109,7 +105,7 @@ class NotificationsScreen extends StatelessWidget {
                                       onPressed: () {
                                         repo.declineFollowRequest(
                                           fromId,
-                                          doc.id,
+                                          notification.id,
                                         );
                                       },
                                     ),

@@ -1,92 +1,202 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
+import '../datasources/user_api_service.dart';
+import '../models/user_model.dart';
 import '../../../auth/domain/entities/auth_user.dart';
-import '../../../auth/data/models/user_model.dart';
 
+/// Repository pentru gestionarea utilizatorilor
+/// Folosește backend-ul NestJS în loc de Firebase
 class UserRepository {
-  final FirebaseFirestore _firestore;
-  final FirebaseAuth _auth;
+  final UserApiService _userApi = UserApiService();
 
-  UserRepository({FirebaseFirestore? firestore, FirebaseAuth? auth})
-      : _firestore = firestore ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance;
+  // Cache pentru status-uri follow
+  final Map<String, String> _followStatusCache = {};
+  final Map<String, int> _followersCountCache = {};
+  final Map<String, int> _followingCountCache = {};
+  
+  // Stream controllers pentru follow status
+  final Map<String, StreamController<String>> _followStatusControllers = {};
 
-  String get _currentUserId => _auth.currentUser?.uid ?? '';
-
-  // --- SEARCH ---
-  Future<List<AuthUser>> searchUsers(String query) async {
-    if (query.isEmpty) return [];
-    final snapshot = await _firestore
-        .collection('users')
-        .where('name', isGreaterThanOrEqualTo: query)
-        .where('name', isLessThan: query + 'z')
-        .get();
-
-    return snapshot.docs
-        .map((doc) {
-          if (doc.id == _currentUserId) return AuthUser.empty;
-          return UserModel.fromJson(doc.data(), doc.id);
-        })
-        .where((u) => u.isNotEmpty)
-        .toList();
+  UserRepository();
+  
+  // Get or create controller for a user's follow status
+  StreamController<String> _getFollowStatusController(String userId) {
+    if (!_followStatusControllers.containsKey(userId)) {
+      _followStatusControllers[userId] = StreamController<String>.broadcast();
+    }
+    return _followStatusControllers[userId]!;
   }
 
-  // --- FOLLOW SYSTEM ---
+  // ===== SEARCH =====
+  Future<List<AuthUser>> searchUsers(String query) async {
+    if (query.isEmpty) return [];
+    
+    final results = await _userApi.searchUsers(query);
+    
+    return results.map((r) => AuthUser(
+      id: r.id,
+      name: r.username,
+      email: r.email ?? '',
+      photoUrl: r.avatar,
+    )).toList();
+  }
+
+  // ===== GET USER PROFILE =====
+  Future<UserModel?> getUserProfile(String userId) async {
+    return await _userApi.getUserById(userId);
+  }
+
+  // ===== GET CURRENT USER =====
+  Future<UserModel?> getCurrentUser() async {
+    return await _userApi.getCurrentUser();
+  }
+
+  // ===== FOLLOW USER =====
   Future<void> followUser(String targetUserId) async {
-    final user = _auth.currentUser;
-    if (user == null) return;
-
-    final targetDoc = await _firestore.collection('users').doc(targetUserId).get();
-    final isPrivate = targetDoc.data()?['isPrivate'] ?? false;
-
-    if (isPrivate) {
-      // Send Request
-      await _firestore.collection('users').doc(targetUserId).collection('requests').doc(user.uid).set({
-        'fromId': user.uid,
-        'fromName': user.displayName,
-        'fromPhoto': user.photoURL,
-        'timestamp': FieldValue.serverTimestamp(),
-      });
-      // Aici am putea trimite notificare de tip request
-    } else {
-      // Direct Follow
-      final batch = _firestore.batch();
-      batch.set(
-        _firestore.collection('users').doc(user.uid).collection('following').doc(targetUserId),
-        {'timestamp': FieldValue.serverTimestamp()}
-      );
-      batch.set(
-        _firestore.collection('users').doc(targetUserId).collection('followers').doc(user.uid),
-        {'timestamp': FieldValue.serverTimestamp()}
-      );
-      await batch.commit();
+    final result = await _userApi.followUser(targetUserId);
+    if (result != null && result.success) {
+      final newStatus = result.status == 'pending' ? 'requested' : 'following';
+      _followStatusCache[targetUserId] = newStatus;
+      // Notificăm stream-ul
+      _getFollowStatusController(targetUserId).add(newStatus);
+      // Incrementăm count-ul
+      _followersCountCache[targetUserId] = (_followersCountCache[targetUserId] ?? 0) + 1;
     }
   }
 
+  // ===== UNFOLLOW USER =====
   Future<void> unfollowUser(String targetUserId) async {
-    final batch = _firestore.batch();
-    batch.delete(_firestore.collection('users').doc(_currentUserId).collection('following').doc(targetUserId));
-    batch.delete(_firestore.collection('users').doc(targetUserId).collection('followers').doc(_currentUserId));
-    await batch.commit();
+    final success = await _userApi.unfollowUser(targetUserId);
+    if (success) {
+      _followStatusCache[targetUserId] = 'none';
+      // Notificăm stream-ul
+      _getFollowStatusController(targetUserId).add('none');
+      // Decrementăm count-ul
+      if (_followersCountCache.containsKey(targetUserId)) {
+        _followersCountCache[targetUserId] = (_followersCountCache[targetUserId]! - 1).clamp(0, double.maxFinite.toInt());
+      }
+    }
   }
 
-  Stream<String> getFollowStatus(String targetUserId) {
-    return _firestore.collection('users').doc(_currentUserId).collection('following').doc(targetUserId).snapshots()
-      .asyncMap((doc) async {
-        if (doc.exists) return 'following';
-        final req = await _firestore.collection('users').doc(targetUserId).collection('requests').doc(_currentUserId).get();
-        if (req.exists) return 'requested';
-        return 'none';
-      });
+  // ===== GET FOLLOW STATUS (Stream pentru compatibilitate) =====
+  Stream<String> getFollowStatus(String targetUserId) async* {
+    // Emit cached value first if exists
+    if (_followStatusCache.containsKey(targetUserId)) {
+      yield _followStatusCache[targetUserId]!;
+    }
+    
+    // Then fetch fresh data
+    final status = await _userApi.isFollowing(targetUserId);
+    String statusString;
+    if (status.isFollowing) {
+      statusString = 'following';
+    } else if (status.status == 'pending') {
+      statusString = 'requested';
+    } else {
+      statusString = 'none';
+    }
+    
+    _followStatusCache[targetUserId] = statusString;
+    yield statusString;
+    
+    // Listen to further changes from the controller
+    await for (final newStatus in _getFollowStatusController(targetUserId).stream) {
+      yield newStatus;
+    }
   }
 
-  Stream<int> getFollowersCount(String userId) => 
-      _firestore.collection('users').doc(userId).collection('followers').snapshots().map((s) => s.docs.length);
+  // ===== GET FOLLOWERS COUNT (Stream pentru compatibilitate) =====
+  Stream<int> getFollowersCount(String userId) async* {
+    // Emit cached value first
+    if (_followersCountCache.containsKey(userId)) {
+      yield _followersCountCache[userId]!;
+    }
+    
+    // Fetch fresh data
+    final user = await _userApi.getUserById(userId);
+    if (user != null) {
+      _followersCountCache[userId] = user.followersCount;
+      yield user.followersCount;
+    } else {
+      yield 0;
+    }
+  }
 
-  Stream<int> getFollowingCount(String userId) => 
-      _firestore.collection('users').doc(userId).collection('following').snapshots().map((s) => s.docs.length);
-      
+  // ===== GET FOLLOWING COUNT (Stream pentru compatibilitate) =====
+  Stream<int> getFollowingCount(String userId) async* {
+    // Emit cached value first
+    if (_followingCountCache.containsKey(userId)) {
+      yield _followingCountCache[userId]!;
+    }
+    
+    // Fetch fresh data
+    final user = await _userApi.getUserById(userId);
+    if (user != null) {
+      _followingCountCache[userId] = user.followingCount;
+      yield user.followingCount;
+    } else {
+      yield 0;
+    }
+  }
+
+  // ===== CANCEL FOLLOW REQUEST =====
   Future<void> cancelFollowRequest(String targetUserId) async {
-    await _firestore.collection('users').doc(targetUserId).collection('requests').doc(_currentUserId).delete();
+    await _userApi.unfollowUser(targetUserId);
+    _followStatusCache[targetUserId] = 'none';
+    // Notificăm stream-ul
+    _getFollowStatusController(targetUserId).add('none');
+  }
+
+  // ===== GET FOLLOWERS LIST =====
+  Future<List<UserListItem>> getFollowers(String userId) async {
+    return await _userApi.getFollowers(userId);
+  }
+
+  // ===== GET FOLLOWING LIST =====
+  Future<List<UserListItem>> getFollowing(String userId) async {
+    return await _userApi.getFollowing(userId);
+  }
+
+  // ===== GET PENDING REQUESTS =====
+  Future<List<FollowRequest>> getPendingRequests() async {
+    return await _userApi.getPendingRequests();
+  }
+
+  // ===== ACCEPT REQUEST =====
+  Future<bool> acceptFollowRequest(String requesterId) async {
+    return await _userApi.acceptFollowRequest(requesterId);
+  }
+
+  // ===== REJECT REQUEST =====
+  Future<bool> rejectFollowRequest(String requesterId) async {
+    return await _userApi.rejectFollowRequest(requesterId);
+  }
+
+  // ===== UPDATE PROFILE =====
+  Future<UserModel?> updateProfile({
+    String? username,
+    String? bio,
+    String? avatar,
+    bool? isPrivate,
+  }) async {
+    return await _userApi.updateProfile(
+      username: username,
+      bio: bio,
+      avatar: avatar,
+      isPrivate: isPrivate,
+    );
+  }
+
+  /// Invalidează cache-ul pentru un user
+  void invalidateCache(String userId) {
+    _followStatusCache.remove(userId);
+    _followersCountCache.remove(userId);
+    _followingCountCache.remove(userId);
+  }
+
+  /// Curăță tot cache-ul
+  void clearCache() {
+    _followStatusCache.clear();
+    _followersCountCache.clear();
+    _followingCountCache.clear();
   }
 }

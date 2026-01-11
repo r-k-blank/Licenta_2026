@@ -13,6 +13,7 @@ import '../bloc/discover_bloc.dart';
 import '../bloc/discover_event.dart';
 import '../bloc/discover_state.dart';
 import '../../../trips/domain/repositories/trip_repository.dart';
+import '../../../trips/domain/entities/activity.dart';
 
 class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({super.key});
@@ -113,12 +114,18 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   },
                   onPositionChanged: (camera, hasGesture) {
                     if (_isMapReady) {
+                      // Update UI state immediately
                       context.read<DiscoverBloc>().add(
                         MapCameraMoved(
                           bounds: camera.visibleBounds,
                           zoom: camera.zoom,
                         ),
                       );
+                    }
+                  },
+                  onMapEvent: (event) {
+                    // Trigger API call only when gesture ends (finger lifted)
+                    if (_isMapReady && event is MapEventMoveEnd) {
                       _triggerMapUpdate();
                     }
                   },
@@ -302,6 +309,19 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           ),
         ),
       ),
+      // Locație din Backend (ATLAS)
+      MapItemPlace p => Container(
+        decoration: const BoxDecoration(
+          color: Colors.blue, // Culoare distinctă pentru locurile tale
+          shape: BoxShape.circle,
+          boxShadow: [BoxShadow(blurRadius: 2, color: Colors.black26)],
+        ),
+        child: Icon(
+          _getIconForType(p.place.type),
+          color: Colors.white,
+          size: 20,
+        ),
+      ),
       // POI: Arată iconiță
       MapItemPoi p => Container(
         decoration: const BoxDecoration(
@@ -319,9 +339,16 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   }
 
   IconData _getIconForType(String type) {
-    if (type.contains('museum')) return Icons.museum;
-    if (type.contains('food')) return Icons.restaurant;
-    if (type.contains('park')) return Icons.park;
+    final t = type.toLowerCase();
+    if (t.contains('cafe')) return Icons.local_cafe;
+    if (t.contains('pharmacy')) return Icons.local_pharmacy;
+    if (t.contains('restaurant') || t.contains('food')) return Icons.restaurant;
+    if (t.contains('park')) return Icons.park;
+    if (t.contains('bank')) return Icons.account_balance;
+    if (t.contains('atm')) return Icons.atm;
+    if (t.contains('school') || t.contains('university')) return Icons.school;
+    
+    if (t.contains('museum')) return Icons.museum;
     return Icons.place;
   }
 
@@ -331,6 +358,24 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
+        String title = "Unknown";
+        String subtitle = "Map Item";
+        IconData icon = Icons.place;
+
+        if (item is MapItemPoi) {
+          title = item.poi.title;
+          subtitle = "Point of Interest (Mapbox)";
+          icon = _getIconForType(item.poi.type);
+        } else if (item is MapItemPost) {
+          title = item.post.userName;
+          subtitle = "Traveller Post";
+          icon = Icons.person;
+        } else if (item is MapItemPlace) {
+          title = item.place.name;
+          subtitle = "${item.place.type} • ${item.place.distanceMeters.toStringAsFixed(0)}m away";
+          icon = _getIconForType(item.place.type);
+        }
+
         return Container(
           decoration: const BoxDecoration(
             color: Colors.white,
@@ -350,9 +395,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      item is MapItemPoi
-                          ? _getIconForType(item.poi.type)
-                          : Icons.person,
+                      icon,
                       color: AppColors.secondary,
                       size: 30,
                     ),
@@ -363,9 +406,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          item is MapItemPoi
-                              ? item.poi.title
-                              : (item as MapItemPost).post.userName,
+                          title,
                           style: const TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
@@ -373,9 +414,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          item is MapItemPoi
-                              ? "Place of Interest"
-                              : "Traveller Post",
+                          subtitle,
                           style: TextStyle(color: Colors.grey[600]),
                         ),
                       ],
@@ -384,6 +423,66 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ],
               ),
               const SizedBox(height: 20),
+
+              // --- BUTON PENTRU PLACE (ATLAS BACKEND) ---
+              if (item is MapItemPlace)
+                Column(
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.blueAccent,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.directions, color: Colors.white),
+                        label: const Text("Navigate", style: TextStyle(color: Colors.white)),
+                        onPressed: () {
+                          // TODO: Launch Google Maps / Waze
+                          Navigator.pop(ctx);
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                     SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.favorite_border, color: Colors.white),
+                        label: const Text("Add to Wishlist", style: TextStyle(color: Colors.white)),
+                        onPressed: () {
+                          // Creem un Activity din PlaceModel pentru wishlist
+                          final activity = Activity(
+                            id: item.place.id,
+                            title: item.place.name,
+                            time: DateTime.now(),
+                            type: item.place.type,
+                            latitude: item.place.latitude,
+                            longitude: item.place.longitude,
+                          );
+                          context.read<TripRepository>().addToWishlist(activity);
+                          Navigator.pop(ctx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text("${item.place.name} saved to Wishlist!"),
+                              backgroundColor: Colors.green,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+
 
               // --- BUTON PENTRU POI (Locație Mapbox) ---
               if (item is MapItemPoi)

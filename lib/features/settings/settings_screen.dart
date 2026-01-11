@@ -1,10 +1,9 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:my_atlas/features/auth/domain/repositories/auth_repository.dart';
 import 'package:my_atlas/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:my_atlas/features/auth/presentation/bloc/auth_event.dart';
-import '../../../../core/constants/app_colors.dart';
+import 'package:my_atlas/features/social/data/repositories/user_repository.dart';
+import '../../core/constants/app_colors.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -24,15 +23,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _loadCurrentSettings() async {
-    final user = context.read<AuthRepository>().currentUser;
-    final doc = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.id)
-        .get();
+    final userRepo = context.read<UserRepository>();
+    final profile = await userRepo.getCurrentUser();
 
     if (mounted) {
       setState(() {
-        _isPrivate = doc.data()?['isPrivate'] ?? false;
+        _isPrivate = profile?.isPrivate ?? false;
         _isLoading = false;
       });
     }
@@ -40,13 +36,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _togglePrivacy(bool value) async {
     setState(() => _isPrivate = value);
-    // Cast la implementare pentru a accesa metoda setPrivacy (dacă nu e în interfață)
-    // Ideal ar fi să fie în interfață, dar pentru rapiditate:
-    final authRepo = context.read<AuthRepository>();
-    // Asumăm că ai adăugat metoda în AuthRepositoryImpl cum am zis mai sus
-    // Dacă repo-ul tău e abstract, va trebui să adaugi metoda în interfață întâi.
-    // Aici fac un call direct la Firestore pentru simplitate în demo:
-    await (authRepo as dynamic).setPrivacy(value);
+    final userRepo = context.read<UserRepository>();
+    await userRepo.updateProfile(isPrivate: value);
   }
 
   @override
