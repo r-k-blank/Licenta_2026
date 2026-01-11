@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:rxdart/rxdart.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/services/secure_storage_service.dart';
 import '../../domain/entities/auth_user.dart';
@@ -8,17 +9,23 @@ import '../../domain/entities/auth_user.dart';
 class AuthApiService {
   final ApiService _api = ApiService();
   
-  // Stream controller pentru starea de autentificare
-  final _authStateController = StreamController<AuthUser>.broadcast();
+  // BehaviorSubject păstrează ultima valoare și o emite instant la subscribe
+  final _authStateController = BehaviorSubject<AuthUser>.seeded(AuthUser.empty);
   
   // Userul curent (cache local)
   AuthUser _currentUser = AuthUser.empty;
+  
+  // Flag pentru a ști dacă am inițializat deja
+  bool _initialized = false;
 
   AuthApiService();
 
   /// Inițializează din storage - verifică dacă avem token salvat
   /// Această metodă e apelată din main.dart la pornirea aplicației
   Future<void> initializeFromStorage() async {
+    if (_initialized) return; // Nu inițializa de 2 ori
+    _initialized = true;
+    
     final isLoggedIn = await SecureStorageService.isLoggedIn();
     if (isLoggedIn) {
       // Încercăm să luăm datele userului din backend
@@ -28,13 +35,50 @@ class AuthApiService {
         _authStateController.add(user);
         print('🔐 [Auth] Sesiune restaurată pentru ${user.email}');
       } catch (e) {
-        // Token expirat sau invalid
-        print('🔐 [Auth] Token invalid, logging out');
-        await logout();
+        // Token expirat sau invalid - încercăm refresh
+        print('🔐 [Auth] Token expirat, încerc refresh...');
+        final refreshed = await _tryRefreshToken();
+        if (!refreshed) {
+          print('🔐 [Auth] Refresh eșuat, logging out');
+          await logout();
+        }
       }
     } else {
       _authStateController.add(AuthUser.empty);
     }
+  }
+  
+  /// Încearcă să reîmprospăteze token-ul și să ia userul
+  Future<bool> _tryRefreshToken() async {
+    try {
+      final refreshToken = await SecureStorageService.getRefreshToken();
+      if (refreshToken == null) return false;
+      
+      final response = await _api.post(
+        '/auth/refresh',
+        data: {'refresh_token': refreshToken},
+      );
+      
+      if (response.statusCode == 200) {
+        final newAccessToken = response.data['access_token'];
+        final newRefreshToken = response.data['refresh_token'];
+        
+        await SecureStorageService.saveAccessToken(newAccessToken);
+        if (newRefreshToken != null) {
+          await SecureStorageService.saveRefreshToken(newRefreshToken);
+        }
+        
+        // Acum luăm datele userului
+        final user = await getCurrentUserFromApi();
+        _currentUser = user;
+        _authStateController.add(user);
+        print('🔐 [Auth] Token refreshed, sesiune restaurată pentru ${user.email}');
+        return true;
+      }
+    } catch (e) {
+      print('🔐 [Auth] Refresh failed: $e');
+    }
+    return false;
   }
 
   /// Stream de stare de autentificare (similar cu Firebase authStateChanges)

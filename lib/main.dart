@@ -54,8 +54,8 @@ Future<void> _initializeServices() async {
   print("LOG: 🚀 Inițializez serviciile backend...");
   
   // Verificăm dacă avem un token salvat și validăm sesiunea
-  final authService = AuthApiService();
-  await authService.initializeFromStorage();
+  // Folosim singleton-ul global authApiService
+  await authApiService.initializeFromStorage();
   
   print("LOG: ✅ Servicii backend inițializate");
 }

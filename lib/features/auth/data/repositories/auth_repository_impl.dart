@@ -20,7 +20,7 @@ class AuthRepositoryImpl implements AuthRepository {
     AuthApiService? authService,
     UploadApiService? uploadService,
     ApiService? apiService,
-  })  : _authService = authService ?? AuthApiService(),
+  })  : _authService = authService ?? authApiService, // Folosim singleton-ul global
         _uploadService = uploadService ?? UploadApiService(),
         _apiService = apiService ?? ApiService();
 
