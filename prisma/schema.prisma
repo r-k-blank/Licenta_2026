@@ -18,10 +18,23 @@ model User {
   
   posts     Post[]
   likes     Like[]
+  comments  Comment[]
+  commentLikes CommentLike[]
   
   // Follow system
   followers Follow[] @relation("followers")
   following Follow[] @relation("following")
+  
+  // Notifications
+  notificationsReceived Notification[] @relation("notificationsReceived")
+  
+  // Conversations
+  conversationsAsParticipant1 Conversation[] @relation("ConversationParticipant1")
+  conversationsAsParticipant2 Conversation[] @relation("ConversationParticipant2")
+  messages Message[]
+  
+  // Device tokens for push notifications
+  deviceTokens DeviceToken[]
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -38,6 +51,7 @@ model Post {
   
   // Statistici
   likesCount  Int      @default(0)
+  commentsCount Int    @default(0)
   
   // Relații
   userId      String
@@ -45,6 +59,7 @@ model Post {
   
   items       PostItem[]
   likes       Like[]
+  comments    Comment[]
   
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -151,7 +166,7 @@ model WishlistItem {
 model Notification {
   id          String   @id @default(uuid())
   
-  type        String   // follow_request, like, comment, etc.
+  type        String   // follow_request, like, comment, new_message, etc.
   message     String
   
   fromId      String   // Cine a trimis
@@ -159,9 +174,121 @@ model Notification {
   fromPhoto   String?
   
   toUserId    String   // Cine primește
+  toUser      User     @relation("notificationsReceived", fields: [toUserId], references: [id], onDelete: Cascade)
+  
+  // Optional references for deep linking
+  postId      String?
+  commentId   String?
+  conversationId String?
   
   isRead      Boolean  @default(false)
   status      String?  // accepted, declined (pentru follow requests)
   
   createdAt   DateTime @default(now())
+}
+
+// ===== COMMENTS =====
+model Comment {
+  id          String   @id @default(uuid())
+  
+  content     String
+  
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  postId      String
+  post        Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  // For nested comments (replies)
+  parentId    String?
+  parent      Comment? @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies     Comment[] @relation("CommentReplies")
+  
+  likes       CommentLike[]
+  likesCount  Int      @default(0)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ===== COMMENT LIKES =====
+model CommentLike {
+  id          String   @id @default(uuid())
+  
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  commentId   String
+  comment     Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+  
+  @@unique([userId, commentId])
+}
+
+// ===== CONVERSATIONS =====
+model Conversation {
+  id          String   @id @default(uuid())
+  
+  // For direct messages between two users
+  participant1Id String
+  participant1   User   @relation("ConversationParticipant1", fields: [participant1Id], references: [id], onDelete: Cascade)
+  
+  participant2Id String
+  participant2   User   @relation("ConversationParticipant2", fields: [participant2Id], references: [id], onDelete: Cascade)
+  
+  messages    Message[]
+  
+  // Metadata
+  lastMessageAt DateTime @default(now())
+  lastMessagePreview String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@unique([participant1Id, participant2Id])
+}
+
+// ===== MESSAGES =====
+model Message {
+  id          String   @id @default(uuid())
+  
+  content     String
+  type        String   @default("text") // text, image, location
+  
+  senderId    String
+  sender      User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  
+  // Read receipts
+  isRead      Boolean  @default(false)
+  readAt      DateTime?
+  
+  // For image messages
+  imageUrl    String?
+  
+  // For location sharing
+  latitude    Float?
+  longitude   Float?
+  locationName String?
+  
+  createdAt   DateTime @default(now())
+}
+
+// ===== DEVICE TOKENS (for Push Notifications) =====
+model DeviceToken {
+  id          String   @id @default(uuid())
+  
+  token       String   @unique
+  platform    String   // ios, android, web
+  
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  isActive    Boolean  @default(true)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }

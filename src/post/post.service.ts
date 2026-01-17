@@ -12,41 +12,52 @@ export class PostService {
 
   // ===== CREATE POST =====
   async create(userId: string, dto: CreatePostDto) {
-    // Luăm datele userului pentru userName și userPhoto
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { username: true, avatar: true, isPrivate: true }
-    });
+    try {
+      console.log('📝 [PostService] Creating post for user:', userId);
+      console.log('📝 [PostService] DTO:', JSON.stringify(dto, null, 2));
+      
+      // Luăm datele userului pentru userName și userPhoto
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { username: true, avatar: true, isPrivate: true }
+      });
 
-    const post = await this.prisma.post.create({
-      data: {
-        mainTitle: dto.mainTitle,
-        type: dto.type || 'single',
-        country: dto.country || 'Unknown',
-        isPrivate: dto.isPrivate ?? user?.isPrivate ?? false,
-        userId: userId,
-        items: {
-          create: dto.items.map((item, index) => ({
-            imageUrl: item.imageUrl,
-            locationName: item.locationName,
-            description: item.description,
-            latitude: item.latitude,
-            longitude: item.longitude,
-            orderIndex: item.orderIndex ?? index,
-          })),
-        },
-      },
-      include: {
-        items: true,
-        user: {
-          select: { id: true, username: true, avatar: true }
-        },
-        likes: { where: { userId }, select: { id: true } },
-        _count: { select: { likes: true } }
-      },
-    });
+      console.log('📝 [PostService] User found:', user);
 
-    return this.formatPost(post, userId);
+      const post = await this.prisma.post.create({
+        data: {
+          mainTitle: dto.mainTitle,
+          type: dto.type || 'single',
+          country: dto.country || 'Unknown',
+          isPrivate: dto.isPrivate ?? user?.isPrivate ?? false,
+          userId: userId,
+          items: {
+            create: dto.items.map((item, index) => ({
+              imageUrl: item.imageUrl,
+              locationName: item.locationName,
+              description: item.description,
+              latitude: item.latitude,
+              longitude: item.longitude,
+              orderIndex: item.orderIndex ?? index,
+            })),
+          },
+        },
+        include: {
+          items: true,
+          user: {
+            select: { id: true, username: true, avatar: true }
+          },
+          likes: { where: { userId }, select: { id: true } },
+          _count: { select: { likes: true, comments: true } }
+        },
+      });
+
+      console.log('✅ [PostService] Post created:', post.id);
+      return this.formatPost(post, userId);
+    } catch (error) {
+      console.error('❌ [PostService] Error creating post:', error);
+      throw error;
+    }
   }
 
   // ===== GET COMMUNITY FEED =====
@@ -75,9 +86,18 @@ export class PostService {
         items: { orderBy: { orderIndex: 'asc' } },
         user: { select: { id: true, username: true, avatar: true } },
         likes: { where: { userId }, select: { id: true } },
-        _count: { select: { likes: true } }
+        _count: { select: { likes: true, comments: true } }
       },
     });
+
+    // Debug: log first post data
+    if (posts.length > 0) {
+      console.log('📊 [Feed] First post raw data:', {
+        id: posts[0].id,
+        commentsCount: posts[0].commentsCount,
+        _count: posts[0]._count,
+      });
+    }
 
     return posts.map(post => this.formatPost(post, userId));
   }
@@ -95,7 +115,7 @@ export class PostService {
         items: { orderBy: { orderIndex: 'asc' } },
         user: { select: { id: true, username: true, avatar: true } },
         likes: { where: { userId }, select: { id: true } },
-        _count: { select: { likes: true } }
+        _count: { select: { likes: true, comments: true } }
       },
     });
 
@@ -133,7 +153,7 @@ export class PostService {
         items: { orderBy: { orderIndex: 'asc' } },
         user: { select: { id: true, username: true, avatar: true } },
         likes: { where: { userId: requesterId }, select: { id: true } },
-        _count: { select: { likes: true } }
+        _count: { select: { likes: true, comments: true } }
       },
     });
 
@@ -148,7 +168,7 @@ export class PostService {
         items: { orderBy: { orderIndex: 'asc' } },
         user: { select: { id: true, username: true, avatar: true } },
         likes: { where: { userId }, select: { id: true } },
-        _count: { select: { likes: true } }
+        _count: { select: { likes: true, comments: true } }
       },
     });
 
@@ -260,7 +280,7 @@ export class PostService {
       include: {
         items: { orderBy: { orderIndex: 'asc' } },
         user: { select: { id: true, username: true, avatar: true } },
-        _count: { select: { likes: true } }
+        _count: { select: { likes: true, comments: true } }
       },
     });
 
@@ -269,6 +289,10 @@ export class PostService {
 
   // ===== HELPER: Format post for response =====
   private formatPost(post: any, currentUserId: string) {
+    // Folosim câmpul commentsCount din Post (incrementat la fiecare comentariu)
+    // ca backup folosim _count.comments (din relația cu Comment)
+    const commentsCount = post.commentsCount ?? post._count?.comments ?? 0;
+    
     return {
       id: post.id,
       userId: post.userId,
@@ -279,6 +303,7 @@ export class PostService {
       country: post.country,
       isPrivate: post.isPrivate,
       likes: post._count?.likes || post.likesCount || 0,
+      commentsCount: commentsCount,
       isLiked: post.likes?.length > 0,
       items: post.items?.map((item: any) => ({
         id: item.id,

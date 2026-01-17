@@ -15,6 +15,20 @@ export class UserController {
     return this.userService.getMyProfile(user.id);
   }
 
+  // ===== GET MY FOLLOWERS =====
+  @Get('followers')
+  getMyFollowers(@Req() req: Request) {
+    const user = req.user as any;
+    return this.userService.getFollowers(user.id, user.id);
+  }
+
+  // ===== GET MY FOLLOWING =====
+  @Get('following')
+  getMyFollowing(@Req() req: Request) {
+    const user = req.user as any;
+    return this.userService.getFollowing(user.id, user.id);
+  }
+
   // ===== UPDATE PROFILE =====
   @Patch('me')
   updateProfile(
