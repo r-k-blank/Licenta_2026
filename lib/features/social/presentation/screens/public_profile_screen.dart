@@ -3,9 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:my_atlas/features/social/data/repositories/user_repository.dart';
 import 'package:my_atlas/features/social/data/repositories/post_repository.dart';
+import 'package:my_atlas/features/chat/presentation/screens/chat_screen.dart';
+import 'package:my_atlas/features/chat/presentation/bloc/chat_bloc.dart';
+import 'package:my_atlas/features/chat/presentation/bloc/chat_event.dart';
+import 'package:my_atlas/features/chat/data/models/chat_models.dart';
+import 'package:my_atlas/core/services/api_service.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/post_model.dart';
 import '../../data/models/user_model.dart';
+import 'user_posts_feed_screen.dart';
 
 class PublicProfileScreen extends StatefulWidget {
   final String targetUserId;
@@ -19,6 +25,7 @@ class PublicProfileScreen extends StatefulWidget {
 class _PublicProfileScreenState extends State<PublicProfileScreen> {
   UserModel? _userProfile;
   bool _isLoading = true;
+  final ApiService _api = ApiService();
 
   @override
   void initState() {
@@ -34,6 +41,71 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
         _userProfile = profile;
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _startConversation() async {
+    if (_userProfile == null) return;
+    
+    try {
+      // Verifică dacă poate trimite mesaje
+      final checkResponse = await _api.get('/chat/can-message/${widget.targetUserId}');
+      
+      if (checkResponse.statusCode == 200 && checkResponse.data['canMessage'] == true) {
+        // Creează sau găsește conversația existentă
+        final createResponse = await _api.post('/chat/conversations/with/${widget.targetUserId}');
+        
+        if (createResponse.statusCode == 200 || createResponse.statusCode == 201) {
+          final conversationId = createResponse.data['id'];
+          
+          // Creează ChatUserModel pentru celălalt utilizator
+          final otherUser = ChatUserModel(
+            id: widget.targetUserId,
+            username: _userProfile!.username,
+            avatar: _userProfile!.avatar,
+          );
+          
+          // Notifică BLoC să reîncarce conversațiile
+          if (mounted) {
+            context.read<ChatBloc>().add(LoadConversations());
+          }
+          
+          // Navighează la ecranul de chat
+          if (mounted) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => ChatScreen(
+                  conversationId: conversationId,
+                  otherUser: otherUser,
+                ),
+              ),
+            );
+          }
+        }
+      } else {
+        // Nu poate trimite mesaje - afișează mesaj
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                checkResponse.data['reason'] ?? 'Cannot message this user. You need to follow each other.',
+              ),
+              backgroundColor: Colors.orange,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      print('❌ [PublicProfile] Error starting conversation: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Error starting conversation'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
     }
   }
 
@@ -77,13 +149,13 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      // --- BUTONUL DE FOLLOW / REQUEST ---
+                      // --- BUTOANE FOLLOW / MESSAGE ---
                       StreamBuilder<String>(
                         stream: socialRepo.getFollowStatus(widget.targetUserId),
                         builder: (context, statusSnapshot) {
                           final status = statusSnapshot.data ?? 'none';
 
-                          // Configurare Buton în funcție de stare
+                          // Configurare Buton Follow în funcție de stare
                           String text = "Follow";
                           Color bgColor = AppColors.secondary;
                           Color textColor = Colors.white;
@@ -134,26 +206,59 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                             };
                           }
 
-                          return ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: bgColor,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 32,
-                                vertical: 12,
+                          return Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              // Follow Button
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: bgColor,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 28,
+                                    vertical: 12,
+                                  ),
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                ),
+                                onPressed: onPressedAction,
+                                child: Text(
+                                  text,
+                                  style: TextStyle(
+                                    color: textColor,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
+                              const SizedBox(width: 12),
+                              // Message Button
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 12,
+                                  ),
+                                  side: const BorderSide(color: AppColors.primary),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                ),
+                                onPressed: () => _startConversation(),
+                                icon: const Icon(
+                                  Icons.message_outlined,
+                                  size: 18,
+                                  color: AppColors.primary,
+                                ),
+                                label: const Text(
+                                  'Message',
+                                  style: TextStyle(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
-                            ),
-                            onPressed: onPressedAction,
-                            child: Text(
-                              text,
-                              style: TextStyle(
-                                color: textColor,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
+                            ],
                           );
                         },
                       ),
@@ -236,16 +341,31 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
           itemBuilder: (context, index) {
             final post = posts[index];
             final img = post.items.isNotEmpty ? post.items.first.imageUrl : '';
-            return Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
-                color: Colors.grey[200],
-                image: img.isNotEmpty
-                    ? DecorationImage(
-                        image: NetworkImage(img),
-                        fit: BoxFit.cover,
-                      )
-                    : null,
+            return GestureDetector(
+              onTap: () {
+                // Navigăm la ecranul de Feed cu toate postările utilizatorului
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => UserPostsFeedScreen(
+                      posts: posts,
+                      initialIndex: index,
+                      userName: _userProfile?.username ?? 'User',
+                    ),
+                  ),
+                );
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  color: Colors.grey[200],
+                  image: img.isNotEmpty
+                      ? DecorationImage(
+                          image: NetworkImage(img),
+                          fit: BoxFit.cover,
+                        )
+                      : null,
+                ),
               ),
             );
           },

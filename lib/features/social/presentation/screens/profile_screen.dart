@@ -11,7 +11,7 @@ import '../../../../features/auth/presentation/bloc/auth_event.dart';
 import '../../data/models/post_model.dart';
 import '../../../auth/presentation/screens/edit_profile_screen.dart';
 import 'user_posts_feed_screen.dart';
-import 'notifications_screen.dart';
+import 'followers_list_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -32,20 +32,6 @@ class ProfileScreen extends StatelessWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         actions: [
-          IconButton(
-            icon: const Icon(
-              Icons.notifications_none,
-              color: AppColors.primary,
-            ),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const NotificationsScreen(),
-                ),
-              );
-            },
-          ),
           IconButton(
             icon: const Icon(Icons.settings, color: AppColors.primary),
             onPressed: () {
@@ -143,11 +129,25 @@ class ProfileScreen extends StatelessWidget {
                           color: Colors.grey.shade300,
                         ),
 
+                        // FOLLOWERS - clickable
                         StreamBuilder<int>(
                           stream: socialRepo.getFollowersCount(authUser.id),
                           initialData: 0,
-                          builder: (context, s) =>
-                              _buildStatColumn('${s.data}', 'Followers'),
+                          builder: (context, s) => GestureDetector(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => FollowersListScreen(
+                                    userId: authUser.id,
+                                    listType: FollowListType.followers,
+                                    username: displayName,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: _buildStatColumn('${s.data}', 'Followers'),
+                          ),
                         ),
                         Container(
                           width: 1,
@@ -155,11 +155,25 @@ class ProfileScreen extends StatelessWidget {
                           color: Colors.grey.shade300,
                         ),
 
+                        // FOLLOWING - clickable
                         StreamBuilder<int>(
                           stream: socialRepo.getFollowingCount(authUser.id),
                           initialData: 0,
-                          builder: (context, s) =>
-                              _buildStatColumn('${s.data}', 'Following'),
+                          builder: (context, s) => GestureDetector(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => FollowersListScreen(
+                                    userId: authUser.id,
+                                    listType: FollowListType.following,
+                                    username: displayName,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: _buildStatColumn('${s.data}', 'Following'),
+                          ),
                         ),
                       ],
                     );

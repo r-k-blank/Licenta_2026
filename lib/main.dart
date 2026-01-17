@@ -11,6 +11,7 @@ import 'features/discover/domain/repositories/map_repository.dart';
 import 'features/discover/data/repositories/map_repository_impl.dart';
 
 import 'core/constants/app_colors.dart';
+import 'core/services/push_notification_service.dart';
 
 // --- IMPORTS SERVICES (NEW - Self-hosted backend) ---
 import 'features/auth/data/datasources/auth_api_service.dart';
@@ -20,6 +21,7 @@ import 'features/auth/data/repositories/auth_repository_impl.dart';
 import 'features/auth/domain/repositories/auth_repository.dart';
 import 'features/trips/data/repositories/trip_repository_impl.dart';
 
+
 // --- IMPORTS BLOCS ---
 import 'features/auth/presentation/bloc/auth_bloc.dart';
 import 'features/auth/presentation/bloc/auth_event.dart';
@@ -28,6 +30,8 @@ import 'features/social/presentation/bloc/social_bloc.dart';
 import 'features/social/presentation/bloc/social_event.dart';
 import 'features/trips/presentation/bloc/trip_bloc.dart';
 import 'features/trips/presentation/bloc/trip_event.dart';
+import 'features/chat/presentation/bloc/chat_bloc.dart';
+import 'features/chat/presentation/bloc/chat_event.dart';
 
 // 👇 IMPORTUL NOU (LIPSEA)
 import 'features/discover/presentation/bloc/discover_bloc.dart';
@@ -56,6 +60,9 @@ Future<void> _initializeServices() async {
   // Verificăm dacă avem un token salvat și validăm sesiunea
   // Folosim singleton-ul global authApiService
   await authApiService.initializeFromStorage();
+  
+  // Inițializează push notifications
+  await PushNotificationService().initialize();
   
   print("LOG: ✅ Servicii backend inițializate");
 }
@@ -109,6 +116,10 @@ class AtlasApp extends StatelessWidget {
               mapRepository: context
                   .read<MapRepository>(), 
             ),
+          ),
+          // Chat BLoC
+          BlocProvider<ChatBloc>(
+            create: (context) => ChatBloc()..add(LoadConversations()),
           ),
         ],
         child: MaterialApp(

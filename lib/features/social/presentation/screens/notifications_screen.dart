@@ -4,10 +4,47 @@ import 'package:my_atlas/features/social/data/repositories/notification_reposito
 import 'package:my_atlas/features/social/data/datasources/notification_api_service.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../../../core/constants/app_colors.dart';
+import 'comments_screen.dart';
 
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
+
+  // Funcție pentru navigare în funcție de tipul notificării
+  void _handleNotificationTap(BuildContext context, NotificationModel notification, NotificationRepository repo) {
+    // Marchează ca citită
+    if (!notification.isRead) {
+      repo.markAsRead(notification.id);
+    }
+
+    // Navighează în funcție de tip
+    if (notification.isComment || notification.isReply || notification.isLike) {
+      // Navighează la comentarii dacă avem postId
+      if (notification.postId != null) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => CommentsScreen(
+              postId: notification.postId!,
+              postTitle: 'Post', // Titlul va fi preluat din post
+            ),
+          ),
+        );
+      }
+    } else if (notification.type == 'comment_like' && notification.postId != null) {
+      // Like la comentariu - navighează la comentarii
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => CommentsScreen(
+            postId: notification.postId!,
+            postTitle: 'Post',
+          ),
+        ),
+      );
+    }
+    // Pentru follow_request și new_follower - nu navigăm, rămâne pe ecran
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,11 +85,22 @@ class NotificationsScreen extends StatelessWidget {
               final timestamp = notification.createdAt;
               final actionStatus = notification.status;
 
+              // Determinăm iconița în funcție de tip
+              IconData? trailingIcon;
+              if (notification.isComment || notification.isReply) {
+                trailingIcon = Icons.comment_outlined;
+              } else if (notification.isLike || type == 'comment_like') {
+                trailingIcon = Icons.favorite_outline;
+              }
+
               return Container(
                 color: notification.isRead
                     ? Colors.white
                     : Colors.blue.withOpacity(0.05),
                 child: ListTile(
+                  onTap: type != 'follow_request' 
+                      ? () => _handleNotificationTap(context, notification, repo)
+                      : null,
                   leading: CircleAvatar(
                     backgroundImage: notification.fromPhoto != null
                         ? NetworkImage(notification.fromPhoto!)
@@ -127,7 +175,9 @@ class NotificationsScreen extends StatelessWidget {
                                   ),
                                 ),
                         )
-                      : null,
+                      : trailingIcon != null 
+                          ? Icon(trailingIcon, color: Colors.grey, size: 20)
+                          : null,
                 ),
               );
             },

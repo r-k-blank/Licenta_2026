@@ -240,6 +240,7 @@ class PostApiService {
       items: items,
       mainTitle: json['mainTitle'] ?? '',
       likes: json['likes'] ?? 0,
+      commentsCount: json['commentsCount'] ?? 0,
       likedBy: [], // Backend nu trimite lista completă, doar isLiked
       isLiked: json['isLiked'] ?? false,
       timestamp: DateTime.tryParse(json['timestamp'] ?? json['createdAt'] ?? '') ?? DateTime.now(),

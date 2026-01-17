@@ -42,6 +42,7 @@ class PostModel {
   final List<PostItem> items;
   final String mainTitle;
   final int likes;
+  final int commentsCount;
   final List<String> likedBy;
   final bool isLiked; // Adăugat pentru a urmări dacă userul curent a dat like
   final DateTime timestamp;
@@ -57,6 +58,7 @@ class PostModel {
     required this.items,
     required this.mainTitle,
     required this.likes,
+    this.commentsCount = 0,
     required this.likedBy,
     this.isLiked = false,
     required this.timestamp,
@@ -98,6 +100,7 @@ class PostModel {
       items: parsedItems,
       mainTitle: data['mainTitle'] ?? '',
       likes: data['likes'] ?? data['likesCount'] ?? 0,
+      commentsCount: data['commentsCount'] ?? 0,
       likedBy: List<String>.from(data['likedBy'] ?? []),
       isLiked: data['isLiked'] ?? false,
       timestamp: parsedTimestamp,
@@ -117,6 +120,7 @@ class PostModel {
       'items': items.map((i) => i.toMap()).toList(),
       'mainTitle': mainTitle,
       'likes': likes,
+      'commentsCount': commentsCount,
       'likedBy': likedBy,
       'isLiked': isLiked,
       'timestamp': timestamp.toIso8601String(),

@@ -5,6 +5,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../data/models/post_model.dart';
 import '../../../auth/domain/repositories/auth_repository.dart';
 import '../screens/edit_post_screen.dart';
+import '../screens/comments_screen.dart';
 import '../../../../features/trips/domain/repositories/trip_repository.dart';
 import '../../../../features/trips/domain/entities/activity.dart';
 
@@ -21,6 +22,7 @@ class _FeedPostCardState extends State<FeedPostCard> {
   int _currentIndex = 0;
   bool _isLiked = false;
   int _likeCount = 0;
+  int _commentCount = 0;
 
   @override
   void initState() {
@@ -30,6 +32,7 @@ class _FeedPostCardState extends State<FeedPostCard> {
 
     // Setăm numărul inițial
     _likeCount = widget.post.likes;
+    _commentCount = widget.post.commentsCount;
   }
 
   void _toggleLike() {
@@ -45,6 +48,25 @@ class _FeedPostCardState extends State<FeedPostCard> {
 
     // Trimitem cererea la server
     context.read<PostRepository>().likePost(widget.post.id, _isLiked);
+  }
+
+  void _openComments() async {
+    final result = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => CommentsScreen(
+          postId: widget.post.id,
+          postTitle: widget.post.mainTitle,
+        ),
+      ),
+    );
+    
+    // Actualizăm numărul de comentarii dacă avem rezultat
+    if (result != null && mounted) {
+      setState(() {
+        _commentCount = result;
+      });
+    }
   }
 
   @override
@@ -191,6 +213,19 @@ class _FeedPostCardState extends State<FeedPostCard> {
                       onPressed: _toggleLike,
                     ),
                     Text("$_likeCount"),
+
+                    const SizedBox(width: 8),
+
+                    // 💬 COMMENT BUTTON
+                    IconButton(
+                      icon: const Icon(
+                        Icons.chat_bubble_outline,
+                        color: Colors.black,
+                        size: 26,
+                      ),
+                      onPressed: _openComments,
+                    ),
+                    Text("$_commentCount"),
 
                     const Spacer(),
 
