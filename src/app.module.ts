@@ -10,6 +10,7 @@ import { TripModule } from './trip/trip.module';
 import { NotificationModule } from './notification/notification.module';
 import { CommentModule } from './comment/comment.module';
 import { ChatModule } from './chat/chat.module';
+import { AiModule } from './ai/ai.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { ChatModule } from './chat/chat.module';
     NotificationModule,
     CommentModule,
     ChatModule,
+    AiModule,
   ],
 })
 export class AppModule {}

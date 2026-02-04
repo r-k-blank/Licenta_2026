@@ -38,7 +38,7 @@ export class UploadService {
 
     // 3. Returnăm URL-ul complet unde poate fi găsită poza
     // Folosim IP-ul real pentru ca telefonul să poată accesa imaginile
-    const minioHost = this.config.get('MINIO_PUBLIC_URL') || 'http://192.168.1.59:9000';
+    const minioHost = this.config.get('MINIO_PUBLIC_URL') || 'http://192.168.1.7:9000';
     return {
       url: `${minioHost}/${this.bucketName}/${fileName}`,
     };

@@ -38,6 +38,8 @@ export class AuthService {
   }
 
   async signin(dto: SigninDto) {
+    console.log(`🔐 [Auth] Signin attempt for: ${dto.email}`);
+    
     // 1. Căutăm userul după email
     const user = await this.prisma.user.findUnique({
       where: {
@@ -46,14 +48,24 @@ export class AuthService {
     });
 
     // Dacă nu există userul -> Eroare
-    if (!user) throw new ForbiddenException('Credentials incorrect');
+    if (!user) {
+      console.log(`❌ [Auth] User not found: ${dto.email}`);
+      throw new ForbiddenException('Credentials incorrect');
+    }
+    
+    console.log(`✅ [Auth] User found: ${user.email}, checking password...`);
+    console.log(`🔑 [Auth] Password hash starts with: ${user.password.substring(0, 20)}...`);
 
     // 2. Verificăm parola (Hash vs Text)
     const pwMatches = await argon.verify(user.password, dto.password);
 
     // Dacă parola e greșită -> Eroare
-    if (!pwMatches) throw new ForbiddenException('Credentials incorrect');
+    if (!pwMatches) {
+      console.log(`❌ [Auth] Password mismatch for: ${dto.email}`);
+      throw new ForbiddenException('Credentials incorrect');
+    }
 
+    console.log(`✅ [Auth] Login successful for: ${dto.email}`);
     // 3. Totul e ok -> Generăm Token
     return this.signToken(user.id, user.email);
   }
