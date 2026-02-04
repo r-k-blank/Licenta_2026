@@ -129,10 +129,13 @@ class TripApiService {
       print('📤 [TripApi] Adding activity: $title to trip $tripId');
       print('   Type: $type, Lat: $latitude, Lng: $longitude');
       
+      // Trimitem data fără timezone pentru a păstra ora exactă
+      final localTime = DateTime(time.year, time.month, time.day, time.hour, time.minute, time.second);
+      
       final response = await _api.post('/trips/$tripId/activities', data: {
         'title': title,
         'description': description,
-        'time': time.toIso8601String(),
+        'time': localTime.toIso8601String().replaceAll('Z', ''),
         'type': type,
         'latitude': latitude,
         'longitude': longitude,
@@ -164,7 +167,12 @@ class TripApiService {
       final body = <String, dynamic>{};
       if (title != null) body['title'] = title;
       if (description != null) body['description'] = description;
-      if (time != null) body['time'] = time.toIso8601String();
+      if (time != null) {
+        // Trimitem data fără timezone pentru a păstra ora exactă
+        // Format: 2024-02-02T17:20:00.000
+        final localTime = DateTime(time.year, time.month, time.day, time.hour, time.minute, time.second);
+        body['time'] = localTime.toIso8601String().replaceAll('Z', '');
+      }
       if (latitude != null) body['latitude'] = latitude;
       if (longitude != null) body['longitude'] = longitude;
       if (imageUrl != null) body['imageUrl'] = imageUrl;
@@ -261,11 +269,21 @@ class TripApiService {
   }
 
   Activity _parseActivity(Map<String, dynamic> json) {
+    // Parsăm timpul ca local (fără conversie de timezone)
+    final timeStr = json['time'] as String;
+    DateTime parsedTime;
+    try {
+      // Dacă vine cu Z sau offset, convertim la local
+      parsedTime = DateTime.parse(timeStr).toLocal();
+    } catch (e) {
+      parsedTime = DateTime.now();
+    }
+    
     return Activity(
       id: json['id'],
       title: json['title'] ?? '',
       description: json['description'],
-      time: DateTime.parse(json['time']),
+      time: parsedTime,
       type: json['type'] ?? 'other',
       latitude: (json['latitude'] as num?)?.toDouble() ?? 0,
       longitude: (json['longitude'] as num?)?.toDouble() ?? 0,

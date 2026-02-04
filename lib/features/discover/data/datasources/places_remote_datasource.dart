@@ -1,25 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:http/http.dart' as http;
 import '../models/place_model.dart';
 
 class PlacesRemoteDataSource {
-  // Folosește IP-ul real al computerului pentru dispozitive fizice
-  // 10.0.2.2 funcționează DOAR pe emulatorul Android
-  // Pentru dispozitive fizice, trebuie IP-ul real (ex: 192.168.1.59)
+  // Cloudflare Tunnel - acces de oriunde
   static String get _baseUrl {
-    // Detectăm dacă rulăm pe emulator sau dispozitiv fizic
-    // Pe dispozitiv fizic, folosim IP-ul real al computerului
-    const String realIp = '192.168.1.59'; // IP-ul computerului tău din WiFi
-    
-    // Verificăm dacă suntem pe Android
-    if (Platform.isAndroid) {
-      // Pentru simplitate, folosim IP-ul real care funcționează peste tot
-      // Emulator + Dispozitiv fizic (atâta timp cât sunt pe aceeași rețea)
-      return 'http://$realIp:3000';
-    }
-    // Pentru iOS simulator sau alte platforme
-    return 'http://localhost:3000';
+    return 'http://192.168.1.7:3000';
   }
 
   Future<List<PlaceModel>> getNearbyPlaces({

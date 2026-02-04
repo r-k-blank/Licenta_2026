@@ -13,22 +13,17 @@ class ApiService {
 
   late final Dio _dio;
   
-  // URL-ul backend-ului - se schimbă în funcție de mediu
+  // URL-ul backend-ului - Cloudflare Tunnel
   static String get baseUrl {
-    // Pentru dispozitive fizice Android, folosim IP-ul real
-    // Pentru emulator Android, 10.0.2.2 = localhost
-    // Pentru iOS simulator, localhost funcționează direct
-    if (Platform.isAndroid) {
-      return 'http://192.168.1.59:3000'; // IP-ul computerului tău
-    }
-    return 'http://localhost:3000';
+    // Folosim Cloudflare Tunnel pentru acces de oriunde
+    return 'http://192.168.1.7:3000';
   }
 
   ApiService._internal() {
     _dio = Dio(BaseOptions(
       baseUrl: baseUrl,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 10),
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 120), // 2 minute pentru AI
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',

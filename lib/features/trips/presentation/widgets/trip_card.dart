@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/constants/app_colors.dart';
 
 class TripCard extends StatelessWidget {
   final String title;
@@ -7,6 +8,7 @@ class TripCard extends StatelessWidget {
   final String imageUrl;
   final VoidCallback onTap;     // Funcția de navigare
   final VoidCallback onDelete;  // Funcția de ștergere
+  final bool isDownloaded;      // Whether trip is downloaded for offline
 
   const TripCard({
     super.key,
@@ -16,6 +18,7 @@ class TripCard extends StatelessWidget {
     required this.imageUrl,
     required this.onTap,
     required this.onDelete,
+    this.isDownloaded = false,
   });
 
   @override
@@ -50,7 +53,35 @@ class TripCard extends StatelessWidget {
                   ),
                 ),
               ),
-              // 3. Textul și Butonul de Ștergere
+              // 3. Offline indicator badge
+              if (isDownloaded)
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.success,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.cloud_done, color: Colors.white, size: 14),
+                        SizedBox(width: 4),
+                        Text(
+                          'Offline',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              // 4. Textul și Butonul de Ștergere
               Positioned(
                 left: 16,
                 bottom: 16,

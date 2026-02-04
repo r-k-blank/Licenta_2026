@@ -10,7 +10,8 @@ import '../../features/social/data/datasources/notification_api_service.dart';
 /// 
 /// NOTĂ: Pentru implementare completă, trebuie:
 /// 1. Adăugați firebase_messaging în pubspec.yaml
-/// 2. Configurați Firebase în proiect (google-services.json pentru Android, GoogleService-Info.plist pentru iOS)
+/// 2. Configurați Firebase în proiect (google-services.json pentru Android, GoogleServic
+/// e-Info.plist pentru iOS)
 /// 3. Decomentați codul relevant mai jos
 class PushNotificationService {
   static final PushNotificationService _instance = PushNotificationService._internal();

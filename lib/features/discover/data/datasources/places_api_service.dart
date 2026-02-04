@@ -12,13 +12,15 @@ class PlacesApiService {
     required double lon,
     int radius = 5000,
     String query = '',
+    bool extended = true,
   }) async {
     try {
       final response = await _api.get('/places/search', queryParameters: {
         'lat': lat.toString(),
         'lon': lon.toString(),
         'radius': radius.toString(),
-        if (query.isNotEmpty) 'query': query,
+        'extended': extended.toString(),
+        if (query.isNotEmpty) 'q': query,
       });
 
       if (response.statusCode == 200) {

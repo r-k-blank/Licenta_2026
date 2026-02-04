@@ -12,6 +12,8 @@ import 'features/discover/data/repositories/map_repository_impl.dart';
 
 import 'core/constants/app_colors.dart';
 import 'core/services/push_notification_service.dart';
+import 'core/services/connectivity_service.dart';
+import 'core/services/offline_service.dart';
 
 // --- IMPORTS SERVICES (NEW - Self-hosted backend) ---
 import 'features/auth/data/datasources/auth_api_service.dart';
@@ -56,6 +58,13 @@ void main() async {
 /// Inițializează serviciile pentru backend-ul self-hosted
 Future<void> _initializeServices() async {
   print("LOG: 🚀 Inițializez serviciile backend...");
+  
+  // Initialize connectivity monitoring FIRST (needed for offline auth check)
+  await ConnectivityService.instance.initialize();
+  
+  // Initialize offline service (database and tile cache path)
+  await OfflineService.instance.initialize();
+  await OfflineService.instance.initTileCachePath();
   
   // Verificăm dacă avem un token salvat și validăm sesiunea
   // Folosim singleton-ul global authApiService

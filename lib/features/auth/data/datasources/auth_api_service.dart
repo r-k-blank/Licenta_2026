@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:rxdart/rxdart.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/services/secure_storage_service.dart';
+import '../../../../core/services/connectivity_service.dart';
 import '../../domain/entities/auth_user.dart';
 
 /// Serviciu pentru autentificare cu backend-ul NestJS
@@ -33,12 +34,42 @@ class AuthApiService {
         final user = await getCurrentUserFromApi();
         _currentUser = user;
         _authStateController.add(user);
+        
+        // Cache user data for offline use
+        await SecureStorageService.saveUserDataCache({
+          'id': user.id,
+          'email': user.email,
+          'username': user.name,
+          'avatar': user.photoUrl,
+        });
+        
         print('🔐 [Auth] Sesiune restaurată pentru ${user.email}');
       } catch (e) {
+        // Check if we're offline - if so, use cached data
+        if (!ConnectivityService.instance.isOnline) {
+          final cachedUser = await _tryLoadCachedUser();
+          if (cachedUser != null) {
+            _currentUser = cachedUser;
+            _authStateController.add(cachedUser);
+            print('🔐 [Auth] Offline - using cached user: ${cachedUser.email}');
+            return;
+          }
+        }
+        
         // Token expirat sau invalid - încercăm refresh
         print('🔐 [Auth] Token expirat, încerc refresh...');
         final refreshed = await _tryRefreshToken();
         if (!refreshed) {
+          // Last chance: try cached user if offline
+          if (!ConnectivityService.instance.isOnline) {
+            final cachedUser = await _tryLoadCachedUser();
+            if (cachedUser != null) {
+              _currentUser = cachedUser;
+              _authStateController.add(cachedUser);
+              print('🔐 [Auth] Offline - using cached user after refresh fail: ${cachedUser.email}');
+              return;
+            }
+          }
           print('🔐 [Auth] Refresh eșuat, logging out');
           await logout();
         }
@@ -46,6 +77,24 @@ class AuthApiService {
     } else {
       _authStateController.add(AuthUser.empty);
     }
+  }
+  
+  /// Try to load cached user data for offline use
+  Future<AuthUser?> _tryLoadCachedUser() async {
+    try {
+      final cachedData = await SecureStorageService.getUserDataCache();
+      if (cachedData != null) {
+        return AuthUser(
+          id: cachedData['id'] ?? '',
+          email: cachedData['email'] ?? '',
+          name: cachedData['username'] ?? cachedData['email']?.split('@').first ?? 'Explorer',
+          photoUrl: cachedData['avatar'],
+        );
+      }
+    } catch (e) {
+      print('🔐 [Auth] Error loading cached user: $e');
+    }
+    return null;
   }
   
   /// Încearcă să reîmprospăteze token-ul și să ia userul
@@ -117,6 +166,14 @@ class AuthApiService {
         _currentUser = user;
         _authStateController.add(user);
         
+        // Cache user data for offline use
+        await SecureStorageService.saveUserDataCache({
+          'id': user.id,
+          'email': user.email,
+          'username': user.name,
+          'avatar': user.photoUrl,
+        });
+        
         return user;
       } else {
         throw Exception('Signup failed: ${response.statusMessage}');
@@ -154,6 +211,14 @@ class AuthApiService {
         final user = await getCurrentUserFromApi();
         _currentUser = user;
         _authStateController.add(user);
+        
+        // Cache user data for offline use
+        await SecureStorageService.saveUserDataCache({
+          'id': user.id,
+          'email': user.email,
+          'username': user.name,
+          'avatar': user.photoUrl,
+        });
         
         return user;
       } else {

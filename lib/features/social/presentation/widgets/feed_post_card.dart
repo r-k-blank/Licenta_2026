@@ -303,11 +303,15 @@ class _FeedPostCardState extends State<FeedPostCard> {
                         color: AppColors.secondary,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        currentItem.locationName,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
+                      Expanded(
+                        child: Text(
+                          currentItem.locationName,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
                         ),
                       ),
                     ],
