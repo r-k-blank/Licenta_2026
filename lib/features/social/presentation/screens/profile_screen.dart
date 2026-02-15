@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:my_atlas/features/settings/settings_screen.dart';
+import 'package:my_atlas/features/trips/presentation/screens/trip_history_screen.dart';
 import 'package:my_atlas/features/social/data/repositories/user_repository.dart';
 import 'package:my_atlas/features/social/data/repositories/post_repository.dart';
 import '../../../../core/constants/app_colors.dart';
@@ -94,20 +95,38 @@ class ProfileScreen extends StatelessWidget {
 
                 const SizedBox(height: 16),
 
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.edit, size: 18),
-                  label: const Text("Edit Profile"),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => EditProfileScreen(
-                          currentName: displayName,
-                          currentPhotoData: photoData,
-                        ),
-                      ),
-                    );
-                  },
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.edit, size: 18),
+                      label: const Text("Edit Profile"),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => EditProfileScreen(
+                              currentName: displayName,
+                              currentPhotoData: photoData,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.history, size: 18),
+                      label: const Text("Trip History"),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const TripHistoryScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
 
                 const SizedBox(height: 24),

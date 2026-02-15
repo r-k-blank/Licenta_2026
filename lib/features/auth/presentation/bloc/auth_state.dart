@@ -8,19 +8,21 @@ class AuthState extends Equatable {
   final AuthStatus status;
   final AuthUser user;
   final String? errorMessage;
+  final String? token; // Token pentru WebSocket connection
 
   const AuthState._({
     this.status = AuthStatus.unknown,
     this.user = AuthUser.empty,
     this.errorMessage,
+    this.token,
   });
 
   // Starea inițială (nu știm nimic)
   const AuthState.unknown() : this._();
 
   // Starea când userul e logat
-  const AuthState.authenticated(AuthUser user)
-      : this._(status: AuthStatus.authenticated, user: user);
+  const AuthState.authenticated(AuthUser user, {String? token})
+      : this._(status: AuthStatus.authenticated, user: user, token: token);
 
   // Starea când userul NU e logat
   const AuthState.unauthenticated()
@@ -34,5 +36,5 @@ class AuthState extends Equatable {
       : this._(status: AuthStatus.error, errorMessage: message);
 
   @override
-  List<Object?> get props => [status, user, errorMessage];
+  List<Object?> get props => [status, user, errorMessage, token];
 }

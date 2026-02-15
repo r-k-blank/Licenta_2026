@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:my_atlas/features/social/data/repositories/notification_repository.dart';
 import 'package:my_atlas/features/social/data/repositories/post_repository.dart';
 import 'package:my_atlas/features/social/data/repositories/user_repository.dart';
@@ -37,7 +39,6 @@ import 'features/chat/presentation/bloc/chat_event.dart';
 
 // 👇 IMPORTUL NOU (LIPSEA)
 import 'features/discover/presentation/bloc/discover_bloc.dart';
-
 import 'features/auth/presentation/screens/auth_screen.dart';
 import 'navigation/main_navigation.dart';
 
@@ -70,10 +71,57 @@ Future<void> _initializeServices() async {
   // Folosim singleton-ul global authApiService
   await authApiService.initializeFromStorage();
   
+  // Creează canalele de notificare pentru Android ÎNAINTE de a inițializa serviciile
+  if (Platform.isAndroid) {
+    await _createNotificationChannels();
+  }
+  
   // Inițializează push notifications
   await PushNotificationService().initialize();
   
   print("LOG: ✅ Servicii backend inițializate");
+}
+
+/// Creează canalele de notificare pentru Android
+Future<void> _createNotificationChannels() async {
+  final notifications = FlutterLocalNotificationsPlugin();
+  final androidPlugin = notifications
+      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  
+  if (androidPlugin == null) return;
+  
+  // Canal pentru serviciul background
+  await androidPlugin.createNotificationChannel(
+    const AndroidNotificationChannel(
+      'atlas_background_service',
+      'ATLAS Background Service',
+      description: 'Menține conexiunea pentru notificări în timp real',
+      importance: Importance.low,
+      showBadge: false,
+    ),
+  );
+  
+  // Canal pentru mesaje
+  await androidPlugin.createNotificationChannel(
+    const AndroidNotificationChannel(
+      'atlas_messages',
+      'Messages',
+      description: 'Notifications for new messages',
+      importance: Importance.high,
+    ),
+  );
+  
+  // Canal pentru notificări generale
+  await androidPlugin.createNotificationChannel(
+    const AndroidNotificationChannel(
+      'atlas_notifications',
+      'Notifications',
+      description: 'General app notifications',
+      importance: Importance.high,
+    ),
+  );
+  
+  print('✅ [Main] Notification channels created');
 }
 
 class AtlasApp extends StatelessWidget {
@@ -153,16 +201,60 @@ class AtlasApp extends StatelessWidget {
   }
 }
 
-class AuthWrapper extends StatelessWidget {
+class AuthWrapper extends StatefulWidget {
   const AuthWrapper({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final authStatus = context.select((AuthBloc bloc) => bloc.state.status);
+  State<AuthWrapper> createState() => _AuthWrapperState();
+}
 
-    if (authStatus == AuthStatus.authenticated) {
-      return const MainNavigation();
-    }
-    return const AuthScreen();
+class _AuthWrapperState extends State<AuthWrapper> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Notifică serviciul de notificări despre starea aplicației
+    PushNotificationService().setAppState(
+      isInForeground: state == AppLifecycleState.resumed,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocListener<AuthBloc, AuthState>(
+      listenWhen: (previous, current) => previous.status != current.status,
+      listener: (context, state) {
+        if (state.status == AuthStatus.authenticated && state.token != null) {
+          // Conectează la WebSocket pentru notificări în timp real
+          print('🔌 [Auth] Connecting to real-time notifications...');
+          PushNotificationService().connect(
+            state.token!,
+            userId: state.user?.id,
+          );
+        } else if (state.status == AuthStatus.unauthenticated) {
+          // Deconectează de la WebSocket la logout
+          PushNotificationService().disconnect();
+        }
+      },
+      child: BlocBuilder<AuthBloc, AuthState>(
+        buildWhen: (previous, current) => previous.status != current.status,
+        builder: (context, state) {
+          if (state.status == AuthStatus.authenticated) {
+            return const MainNavigation();
+          }
+          return const AuthScreen();
+        },
+      ),
+    );
   }
 }

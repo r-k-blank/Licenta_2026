@@ -1,5 +1,5 @@
 import 'package:latlong2/latlong.dart';
-import '../../data/models/place_model.dart'; // Import PlaceModel
+import '../../data/models/place_model.dart';
 import '../../../social/data/models/post_model.dart';
 import '../../../trips/domain/entities/activity.dart';
 
@@ -30,7 +30,6 @@ class MapItemPost extends MapItem {
   MapItemPost({required this.post})
       : super(
           id: 'post_${post.id}',
-          // Asumăm că PostModel are itemi cu coordonate. Luăm prima poză ca ancoră.
           location: LatLng(
             post.items.first.latitude,
             post.items.first.longitude,
@@ -38,7 +37,7 @@ class MapItemPost extends MapItem {
         );
 }
 
-/// Reprezintă un loc de interes (din Mapbox)
+/// Reprezintă un loc de interes (POI) - păstrat pentru compatibilitate
 class MapItemPoi extends MapItem {
   final Activity poi;
 

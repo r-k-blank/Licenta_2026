@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/services/push_notification_service.dart';
 import '../../data/models/chat_models.dart';
 import '../bloc/chat_bloc.dart';
 import '../bloc/chat_event.dart';
@@ -25,16 +27,97 @@ class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _focusNode = FocusNode();
+  StreamSubscription? _messageSubscription;
 
   @override
   void initState() {
     super.initState();
+    // Setează conversația activă pentru a nu primi notificări
+    PushNotificationService().setActiveConversation(widget.conversationId);
+    
     context.read<ChatBloc>().add(LoadMessages(widget.conversationId));
     _scrollController.addListener(_onScroll);
+    
+    // Ascultă mesajele noi în timp real
+    _listenToNewMessages();
+  }
+  
+  void _listenToNewMessages() {
+    _messageSubscription = PushNotificationService().messageStream.listen((data) {
+      final conversationId = data['conversationId'] as String?;
+      
+      print('💬 [ChatScreen] Received message for conversation: $conversationId (current: ${widget.conversationId})');
+      
+      // Verifică dacă mesajul e pentru această conversație
+      if (conversationId == widget.conversationId) {
+        print('💬 [ChatScreen] Message data: $data');
+        
+        // Crează MessageModel din datele primite
+        final message = MessageModel(
+          id: data['id'] ?? DateTime.now().toIso8601String(),
+          content: data['content'] ?? '',
+          type: _parseMessageType(data['type']),
+          senderId: data['senderId'] ?? '',
+          senderName: data['senderName'] ?? '',
+          senderAvatar: data['senderAvatar'],
+          isOwn: data['isOwn'] ?? false,
+          isRead: data['isRead'] ?? false,
+          imageUrl: data['imageUrl'],
+          latitude: data['latitude']?.toDouble(),
+          longitude: data['longitude']?.toDouble(),
+          locationName: data['locationName'],
+          createdAt: data['createdAt'] != null 
+              ? DateTime.parse(data['createdAt']) 
+              : DateTime.now(),
+        );
+        
+        print('💬 [ChatScreen] Adding message: ${message.content} (isOwn: ${message.isOwn})');
+        
+        // Adaugă mesajul în chat
+        if (mounted) {
+          context.read<ChatBloc>().add(NewMessageReceived(
+            message: message,
+            conversationId: widget.conversationId,
+          ));
+          
+          // Scroll la ultimul mesaj
+          _scrollToBottom();
+        }
+      }
+    });
+  }
+  
+  MessageType _parseMessageType(String? type) {
+    switch (type) {
+      case 'image':
+        return MessageType.image;
+      case 'location':
+        return MessageType.location;
+      default:
+        return MessageType.text;
+    }
+  }
+  
+  void _scrollToBottom() {
+    if (_scrollController.hasClients) {
+      Future.delayed(const Duration(milliseconds: 100), () {
+        if (_scrollController.hasClients) {
+          _scrollController.animateTo(
+            _scrollController.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    // Resetează conversația activă când ieșim din chat
+    PushNotificationService().setActiveConversation(null);
+    
+    _messageSubscription?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     _focusNode.dispose();
@@ -61,17 +144,6 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
   }
 
-  void _scrollToBottom() {
-    if (_scrollController.hasClients) {
-      Future.delayed(const Duration(milliseconds: 100), () {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      });
-    }
-  }
 
   @override
   Widget build(BuildContext context) {

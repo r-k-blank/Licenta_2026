@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 /// Allows resuming trips after app restart
 class TripStateService {
   static const String _activeTripsKey = 'active_trip_state';
+  static const String _completedTripsKey = 'completed_trips_history'; // Key nou pentru istoric
   static const String _photosKey = 'trip_photos_';
   
   static TripStateService? _instance;
@@ -45,7 +46,91 @@ class TripStateService {
     return state != null;
   }
   
-  /// Clear the trip state (when trip ends)
+  /// Archive the current trip (move to completed history)
+  Future<void> archiveCurrentTrip() async {
+    final activeState = await getActiveTripState();
+    if (activeState == null) return;
+    
+    final prefs = await SharedPreferences.getInstance();
+    
+    // 1. Get existing history
+    final historyJson = prefs.getString(_completedTripsKey);
+    List<TripState> history = [];
+    if (historyJson != null) {
+      try {
+        final List<dynamic> list = jsonDecode(historyJson);
+        history = list.map((e) => TripState.fromJson(e)).toList();
+      } catch (e) {
+        print('Error parsing trip history: $e');
+      }
+    }
+    
+    // 2. Add current trip to history (if not already there)
+    // Update activeState timestamp to now (finished time)
+    final completedState = activeState.copyWith(
+      lastUpdated: DateTime.now(),
+      isTracking: false, // Mark as finished
+    );
+    
+    // Remove if exists (to update) then add to top
+    history.removeWhere((t) => t.tripId == completedState.tripId);
+    history.insert(0, completedState);
+    
+    // 3. Save history
+    await prefs.setString(_completedTripsKey, jsonEncode(history.map((e) => e.toJson()).toList()));
+    
+    // 4. Clear active state (but KEEP photos!)
+    await prefs.remove(_activeTripsKey);
+    // Note: We do NOT call _clearPhotosDirectory here because we need them for sharing later
+  }
+
+  /// Get all completed trips that haven't been shared yet
+  Future<List<TripState>> getCompletedTrips() async {
+    final prefs = await SharedPreferences.getInstance();
+    final historyJson = prefs.getString(_completedTripsKey);
+    
+    if (historyJson == null) return [];
+    
+    try {
+      final List<dynamic> list = jsonDecode(historyJson);
+      return list.map((e) => TripState.fromJson(e)).toList();
+    } catch (e) {
+      print('Error parsing trip history: $e');
+      return [];
+    }
+  }
+
+  /// Delete a trip from history (e.g. after sharing or if user deletes it)
+  Future<void> deleteCompletedTrip(String tripId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final history = await getCompletedTrips();
+    
+    history.removeWhere((t) => t.tripId == tripId);
+    
+    await prefs.setString(_completedTripsKey, jsonEncode(history.map((e) => e.toJson()).toList()));
+    
+    // Also cleanup photos for this trip
+    // Note: This logic assumes photos are stored in folders by tripId, which persistPhoto does
+    await _deleteTripPhotos(tripId);
+  }
+  
+  Future<void> _deleteTripPhotos(String tripId) async {
+    try {
+      final appDir = await getApplicationDocumentsDirectory();
+      final tripPhotosDir = Directory('${appDir.path}/trip_photos/$tripId');
+      if (await tripPhotosDir.exists()) {
+        await tripPhotosDir.delete(recursive: true);
+      }
+      
+      // Also remove paths from prefs
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('$_photosKey$tripId');
+    } catch (e) {
+      print('Error deleting trip photos: $e');
+    }
+  }
+
+  /// Clear the trip state (legacy/cancel)
   /// Set keepPhotos to true if you want to keep photos for sharing
   Future<void> clearTripState({bool keepPhotos = false}) async {
     final prefs = await SharedPreferences.getInstance();

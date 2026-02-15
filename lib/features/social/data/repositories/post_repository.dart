@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import '../datasources/post_api_service.dart';
-import '../../../discover/data/datasources/mapbox_service.dart';
+import '../../../discover/data/datasources/places_remote_datasource.dart';
 import '../../../../features/trips/domain/entities/trip.dart';
 import '../../../../features/trips/domain/entities/activity.dart';
 import '../models/post_model.dart';
@@ -10,7 +10,7 @@ import '../models/post_model.dart';
 /// Folosește backend-ul NestJS în loc de Firebase Firestore
 class PostRepository {
   final PostApiService _postApi = PostApiService();
-  final MapboxService _mapboxService = MapboxService();
+  final PlacesRemoteDataSource _placesService = PlacesRemoteDataSource();
 
   // Cache local pentru feed
   List<PostModel> _cachedFeed = [];
@@ -54,10 +54,10 @@ class PostRepository {
     required double latitude,
     required double longitude,
   }) async {
-    // Detectăm țara
+    // Detectăm țara via backend
     String country = "Unknown";
     if (latitude != 0) {
-      country = await _mapboxService.getCountryFromCoordinates(latitude, longitude) ?? "Unknown";
+      country = await _placesService.getCountryFromCoordinates(latitude, longitude) ?? "Unknown";
     }
 
     final post = await _postApi.createPost(
@@ -102,9 +102,9 @@ class PostRepository {
         longitude: activity.longitude,
       ));
 
-      // Detectăm țara
+      // Detectăm țara via backend
       if (activity.latitude != 0) {
-        String? c = await _mapboxService.getCountryFromCoordinates(
+        String? c = await _placesService.getCountryFromCoordinates(
           activity.latitude,
           activity.longitude,
         );
@@ -122,6 +122,44 @@ class PostRepository {
 
     final post = await _postApi.createJourney(
       title: trip.title,
+      items: items,
+      country: mainCountry,
+    );
+
+    if (post != null) {
+      _cachedFeed.insert(0, post);
+      _feedController.add(_cachedFeed);
+    } else {
+      throw Exception("Failed to create journey post");
+    }
+  }
+
+  // ===== CREATE JOURNEY POST FROM STATE =====
+  Future<void> createJourneyFromState({
+    required String title,
+    required List<PostItemData> items,
+  }) async {
+    Set<String> countriesFound = {};
+
+    for (var item in items) {
+      if (item.latitude != 0) {
+        String? c = await _placesService.getCountryFromCoordinates(
+          item.latitude,
+          item.longitude,
+        );
+        if (c != null) countriesFound.add(c);
+      }
+    }
+
+    if (items.isEmpty) throw Exception("No photos to upload");
+
+    String mainCountry = countriesFound.isNotEmpty
+        ? countriesFound.first
+        : "Unknown";
+    if (countriesFound.length > 1) mainCountry = "Multi-Country";
+
+    final post = await _postApi.createJourney(
+      title: title,
       items: items,
       country: mainCountry,
     );

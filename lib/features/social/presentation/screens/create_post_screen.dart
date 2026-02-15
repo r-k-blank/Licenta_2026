@@ -4,7 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:my_atlas/features/social/data/repositories/post_repository.dart';
 import '../../../../core/constants/app_colors.dart';
-import '../../../discover/data/datasources/mapbox_service.dart';
+import '../../../discover/data/datasources/places_remote_datasource.dart';
 
 class CreatePostScreen extends StatefulWidget {
   const CreatePostScreen({super.key});
@@ -16,7 +16,7 @@ class CreatePostScreen extends StatefulWidget {
 class _CreatePostScreenState extends State<CreatePostScreen> {
   final _descriptionController = TextEditingController();
   final _locationController = TextEditingController();
-  final MapboxService _mapboxService = MapboxService(); // Serviciul de hărți
+  final PlacesRemoteDataSource _placesService = PlacesRemoteDataSource();
   
   File? _selectedImage;
   bool _isUploading = false;
@@ -42,12 +42,11 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     setState(() => _isUploading = true);
 
     try {
-      // 1. Căutăm coordonatele reale ale locului scris
-      // (Ex: Scrii "Paris" -> Mapbox ne dă 48.85, 2.35)
+      // 1. Căutăm coordonatele reale ale locului scris via backend
       double lat = 0.0;
       double lon = 0.0;
       
-      final coords = await _mapboxService.getCityCoordinates(_locationController.text);
+      final coords = await _placesService.searchCity(_locationController.text);
       if (coords != null) {
         lat = coords['lat']!;
         lon = coords['lon']!;
@@ -58,8 +57,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         imageFile: _selectedImage!,
         description: _descriptionController.text,
         location: _locationController.text,
-        latitude: lat,   // 👈 Trimitem datele reale
-        longitude: lon,  // 👈 Trimitem datele reale
+        latitude: lat,
+        longitude: lon,
       );
 
       if (mounted) {

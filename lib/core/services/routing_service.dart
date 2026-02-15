@@ -6,8 +6,10 @@ import 'offline_service.dart';
 import 'connectivity_service.dart';
 
 class RoutingService {
-  // Folosim API-ul public OSRM (Gratuit, dar nu abuza de el)
-  final String _baseUrl = 'http://router.project-osrm.org';
+  // Folosim serverul local OSRM (mult mai rapid și fără limite)
+  // Pentru Android Emulator: 10.0.2.2
+  // Pentru Device Fizic: IP-ul PC-ului tău (ex: 192.168.1.7)
+  final String _baseUrl = 'http://192.168.1.7:5001';
 
   /// Obține ruta între puncte (în ordinea dată)
   Future<List<LatLng>> getRoute(List<LatLng> points) async {

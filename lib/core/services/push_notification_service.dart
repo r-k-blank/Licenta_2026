@@ -1,47 +1,68 @@
-import 'dart:io';
+import 'dart:async';
 import 'package:flutter/foundation.dart';
-import '../../features/social/data/datasources/notification_api_service.dart';
+import 'websocket_service.dart';
+import 'local_notification_service.dart';
+import 'ntfy_service.dart';
+import 'api_service.dart';
+import 'background_notification_service.dart';
 
-/// Service pentru gestionarea push notifications
-/// Acest serviciu se ocupă de:
-/// - Inițializarea Firebase Cloud Messaging
-/// - Gestionarea token-urilor de device
-/// - Procesarea notificărilor primite
+/// Service pentru gestionarea push notifications în timp real
+/// Folosește WebSockets + ntfy + Local Notifications (fără Firebase)
 /// 
-/// NOTĂ: Pentru implementare completă, trebuie:
-/// 1. Adăugați firebase_messaging în pubspec.yaml
-/// 2. Configurați Firebase în proiect (google-services.json pentru Android, GoogleServic
-/// e-Info.plist pentru iOS)
-/// 3. Decomentați codul relevant mai jos
+/// Funcționare:
+/// - WebSocket: notificări când app-ul e deschis
+/// - Background Service + ntfy: notificări când app-ul e închis
+/// - Local Notifications: afișare pe dispozitiv
 class PushNotificationService {
   static final PushNotificationService _instance = PushNotificationService._internal();
   factory PushNotificationService() => _instance;
   PushNotificationService._internal();
 
-  final NotificationApiService _notificationApi = NotificationApiService();
+  final WebSocketService _wsService = WebSocketService();
+  final LocalNotificationService _localNotifications = LocalNotificationService();
+  final NtfyService _ntfyService = NtfyService();
+  final ApiService _apiService = ApiService();
+  final BackgroundNotificationService _backgroundService = BackgroundNotificationService();
   
-  // Firebase Messaging instance (decomentați când adăugați firebase_messaging)
-  // late final FirebaseMessaging _messaging;
+  StreamSubscription? _notificationSubscription;
+  StreamSubscription? _messageSubscription;
+  StreamSubscription? _connectionSubscription;
   
-  String? _fcmToken;
   bool _isInitialized = false;
+  bool _isInForeground = true;
+  
+  // Conversația activă (pentru a nu afișa notificări când ești în chat)
+  String? _activeConversationId;
+  
+  // Pentru serviciul background
+  String? _currentUserId;
+  String? _currentNtfyTopic;
+
+  // Callbacks pentru UI
+  Function(NotificationPayload)? _onForegroundNotification;
+  Function(NotificationPayload)? _onNotificationTap;
+  Function(Map<String, dynamic>)? _onNewMessage;
+  Function(bool)? _onConnectionChanged;
+
+  // Stream pentru notificări (pentru UI reactive)
+  Stream<Map<String, dynamic>> get notificationStream => _wsService.notifications;
+  Stream<Map<String, dynamic>> get messageStream => _wsService.messages;
+  Stream<Map<String, dynamic>> get typingStream => _wsService.typingIndicators;
+  bool get isConnected => _wsService.isConnected;
 
   /// Inițializează serviciul de push notifications
   Future<void> initialize() async {
     if (_isInitialized) return;
 
     try {
-      // TODO: Decomentați când adăugați firebase_messaging
-      // _messaging = FirebaseMessaging.instance;
+      // Inițializează notificările locale
+      await _localNotifications.initialize();
       
-      // Request permission pentru iOS
-      // await _requestPermission();
+      // Inițializează serviciul background
+      await _backgroundService.initialize();
       
-      // Get FCM token
-      // await _getToken();
-      
-      // Setup message handlers
-      // _setupMessageHandlers();
+      // Setează handler pentru tap pe notificare
+      _localNotifications.onNotificationTap = _handleNotificationTap;
       
       _isInitialized = true;
       print('✅ [PushNotification] Service initialized');
@@ -50,122 +71,224 @@ class PushNotificationService {
     }
   }
 
-  /// Cere permisiunea pentru notificări (necesar pentru iOS)
-  Future<void> _requestPermission() async {
-    // TODO: Decomentați când adăugați firebase_messaging
-    // final settings = await _messaging.requestPermission(
-    //   alert: true,
-    //   announcement: false,
-    //   badge: true,
-    //   carPlay: false,
-    //   criticalAlert: false,
-    //   provisional: false,
-    //   sound: true,
-    // );
+  /// Conectează la WebSocket cu token-ul de autentificare
+  Future<void> connect(String authToken, {String? userId}) async {
+    if (!_isInitialized) {
+      await initialize();
+    }
     
-    // print('🔔 [PushNotification] Permission status: ${settings.authorizationStatus}');
+    _currentUserId = userId;
+
+    // Conectează WebSocket (pentru când app-ul e deschis)
+    await _wsService.connect(authToken);
+
+    // Conectează la ntfy (pentru când app-ul e închis)
+    await _connectToNtfy();
+
+    // Ascultă pentru notificări WebSocket
+    _notificationSubscription?.cancel();
+    _notificationSubscription = _wsService.notifications.listen(_handleNotification);
+
+    // Ascultă pentru mesaje WebSocket
+    _messageSubscription?.cancel();
+    _messageSubscription = _wsService.messages.listen(_handleMessage);
+
+    // Ascultă pentru schimbări de conexiune
+    _connectionSubscription?.cancel();
+    _connectionSubscription = _wsService.events
+        .where((e) => e.type == WSEventType.connected || e.type == WSEventType.disconnected)
+        .listen((event) {
+      _onConnectionChanged?.call(event.type == WSEventType.connected);
+    });
+
+    print('✅ [PushNotification] Connected to real-time notifications');
   }
 
-  /// Obține și înregistrează token-ul FCM
-  Future<String?> _getToken() async {
+  /// Conectează la ntfy pentru notificări background
+  Future<void> _connectToNtfy() async {
     try {
-      // TODO: Decomentați când adăugați firebase_messaging
-      // _fcmToken = await _messaging.getToken();
+      // Obține topic-ul unic pentru acest user de la backend
+      final response = await _apiService.get('/notifications/push-topic');
+      final topic = response.data['topic'] as String?;
+      final ntfyUrl = response.data['ntfyUrl'] as String? ?? 'http://192.168.1.7:8090';
       
-      if (_fcmToken != null) {
-        await _registerToken(_fcmToken!);
-        print('🔑 [PushNotification] FCM Token: $_fcmToken');
+      if (topic != null) {
+        _currentNtfyTopic = topic;
+        print('📱 [ntfy] Got topic: $topic');
+        
+        // Conectează ntfy în foreground
+        await _ntfyService.connect(topic);
+        
+        // Pornește serviciul background pentru notificări când app-ul e închis
+        if (_currentUserId != null) {
+          await _backgroundService.startService(
+            userId: _currentUserId!,
+            ntfyUrl: ntfyUrl,
+            topic: topic,
+          );
+          print('✅ [BackgroundService] Started for background notifications');
+        }
+        
+        // Setează callback pentru notificări ntfy
+        _ntfyService.onNotificationReceived = (data) {
+          // Când primim notificare prin ntfy, actualizăm UI-ul
+          _onForegroundNotification?.call(NotificationPayload(
+            id: data['id'] ?? '',
+            title: data['title'] ?? '',
+            body: data['message'] ?? '',
+            type: data['type'] ?? 'notification',
+            data: data,
+          ));
+        };
       }
-      
-      // Listen for token refresh
-      // _messaging.onTokenRefresh.listen((newToken) {
-      //   _fcmToken = newToken;
-      //   _registerToken(newToken);
-      // });
-      
-      return _fcmToken;
     } catch (e) {
-      print('❌ [PushNotification] Error getting token: $e');
-      return null;
+      print('⚠️ [ntfy] Failed to connect: $e');
+      // Nu e critic - WebSocket-ul va funcționa pentru când app-ul e deschis
     }
   }
 
-  /// Înregistrează token-ul la server
-  Future<void> _registerToken(String token) async {
-    final platform = Platform.isAndroid ? 'android' : Platform.isIOS ? 'ios' : 'web';
-    await _notificationApi.registerDeviceToken(token, platform);
+  /// Setează conversația activă (pentru a nu afișa notificări când ești în chat)
+  void setActiveConversation(String? conversationId) {
+    _activeConversationId = conversationId;
+    _ntfyService.setActiveConversation(conversationId);
+    _backgroundService.setActiveConversation(conversationId);
+    
+    // Curăță grupul de mesaje și anulează notificarea când intri în chat
+    if (conversationId != null) {
+      _localNotifications.clearMessageGroup(conversationId);
+      _localNotifications.cancel(conversationId.hashCode.abs() % 100000);
+    }
+    
+    print('📱 [Push] Active conversation: $conversationId');
   }
 
-  /// Configurează handler-ele pentru mesaje
-  void _setupMessageHandlers() {
-    // TODO: Decomentați când adăugați firebase_messaging
-    
-    // // Handle foreground messages
-    // FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-    //   print('📩 [PushNotification] Foreground message: ${message.notification?.title}');
-    //   _handleMessage(message, isForeground: true);
-    // });
-    
-    // // Handle background message taps
-    // FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-    //   print('📩 [PushNotification] Message tap: ${message.notification?.title}');
-    //   _handleMessageTap(message);
-    // });
-    
-    // // Check for initial message (app opened from terminated state)
-    // _checkInitialMessage();
+  /// Procesează notificarea primită
+  void _handleNotification(Map<String, dynamic> data) {
+    print('📬 [PushNotification] Received: ${data['type']}');
+
+    final payload = NotificationPayload(
+      id: data['id'] ?? '',
+      title: data['title'] ?? 'Notification',
+      body: data['body'] ?? '',
+      type: data['type'] ?? 'unknown',
+      data: data,
+    );
+
+    // Callback pentru UI (refresh liste, badge-uri)
+    _onForegroundNotification?.call(payload);
+
+    // Afișează notificare locală dacă app-ul e în foreground
+    // (pentru background, sistemul se ocupă)
+    if (_isInForeground) {
+      _showLocalNotification(payload);
+    }
   }
 
-  /// Verifică dacă aplicația a fost deschisă dintr-o notificare
-  Future<void> _checkInitialMessage() async {
-    // TODO: Decomentați când adăugați firebase_messaging
-    // final initialMessage = await _messaging.getInitialMessage();
-    // if (initialMessage != null) {
-    //   _handleMessageTap(initialMessage);
-    // }
-  }
-
-  /// Procesează un mesaj primit
-  void _handleMessage(dynamic message, {required bool isForeground}) {
-    // Extrage datele din mesaj
-    // final data = message.data;
-    // final notification = message.notification;
+  /// Procesează mesajul primit
+  void _handleMessage(Map<String, dynamic> data) {
+    print('💬 [PushNotification] Message received');
     
-    // Dacă e în foreground, poți arăta o notificare locală
-    // sau actualiza UI-ul
-    if (isForeground) {
-      _onForegroundNotification?.call(
-        NotificationPayload(
-          title: 'New Notification', // notification?.title ?? 
-          body: 'You have a new notification', // notification?.body ?? 
-          type: 'unknown', // data['type'] ?? 
-          data: {}, // data,
-        ),
+    final conversationId = data['conversationId'] as String?;
+    
+    // Callback pentru UI (refresh chat)
+    _onNewMessage?.call(data);
+
+    // NU afișa notificare dacă user-ul e deja în această conversație
+    if (_activeConversationId != null && _activeConversationId == conversationId) {
+      print('📱 [Push] Skipping notification - user is in this conversation');
+      return;
+    }
+
+    // Afișează notificare locală pentru mesaj
+    if (_isInForeground) {
+      _localNotifications.showMessageNotification(
+        fromName: data['senderName'] ?? 'Someone',
+        conversationId: conversationId ?? '',
+        messagePreview: data['content'] ?? 'New message',
       );
     }
   }
 
-  /// Procesează tap pe notificare
-  void _handleMessageTap(dynamic message) {
-    // final data = message.data;
-    // final type = data['type'];
-    
-    // Navigate based on notification type
-    // _onNotificationTap?.call(
-    //   NotificationPayload(
-    //     title: message.notification?.title ?? '',
-    //     body: message.notification?.body ?? '',
-    //     type: type ?? '',
-    //     data: data,
-    //   ),
-    // );
+  /// Afișează notificare locală bazată pe tip
+  void _showLocalNotification(NotificationPayload payload) {
+    switch (payload.type) {
+      case 'new_follower':
+        _localNotifications.showFollowNotification(
+          fromName: payload.data['fromName'] ?? 'Someone',
+          fromId: payload.data['fromId'] ?? '',
+          isRequest: false,
+        );
+        break;
+      case 'follow_request':
+        _localNotifications.showFollowNotification(
+          fromName: payload.data['fromName'] ?? 'Someone',
+          fromId: payload.data['fromId'] ?? '',
+          isRequest: true,
+        );
+        break;
+      case 'like':
+        _localNotifications.showLikeNotification(
+          fromName: payload.data['fromName'] ?? 'Someone',
+          postId: payload.data['postId'] ?? '',
+        );
+        break;
+      case 'comment':
+      case 'reply':
+        _localNotifications.showCommentNotification(
+          fromName: payload.data['fromName'] ?? 'Someone',
+          postId: payload.data['postId'] ?? '',
+          commentPreview: payload.body,
+        );
+        break;
+      case 'new_message':
+        // Already handled in _handleMessage
+        break;
+      default:
+        _localNotifications.show(
+          id: payload.id.hashCode,
+          title: payload.title,
+          body: payload.body,
+          payload: '${payload.type}:${payload.data['postId'] ?? payload.data['fromId'] ?? ''}',
+        );
+    }
   }
 
-  /// Callback pentru notificări primite în foreground
-  Function(NotificationPayload)? _onForegroundNotification;
-  
-  /// Callback pentru tap pe notificare
-  Function(NotificationPayload)? _onNotificationTap;
+  /// Handler pentru tap pe notificare
+  void _handleNotificationTap(String? payload) {
+    if (payload == null) return;
+
+    final parts = payload.split(':');
+    if (parts.length < 2) return;
+
+    final type = parts[0];
+    final id = parts[1];
+
+    _onNotificationTap?.call(NotificationPayload(
+      id: id,
+      title: '',
+      body: '',
+      type: type,
+      data: {'id': id, 'type': type},
+    ));
+  }
+
+  /// Setează starea app-ului (foreground/background)
+  void setAppState({required bool isInForeground}) {
+    _isInForeground = isInForeground;
+  }
+
+  /// Trimite typing indicator
+  void sendTyping({
+    required String conversationId,
+    required String toUserId,
+    required bool isTyping,
+  }) {
+    _wsService.sendTyping(
+      conversationId: conversationId,
+      toUserId: toUserId,
+      isTyping: isTyping,
+    );
+  }
 
   /// Setează handler pentru notificări în foreground
   void setOnForegroundNotification(Function(NotificationPayload) handler) {
@@ -177,25 +300,48 @@ class PushNotificationService {
     _onNotificationTap = handler;
   }
 
-  /// Dezînregistrează device-ul de la server
-  Future<void> unregister() async {
-    if (_fcmToken != null) {
-      await _notificationApi.unregisterDeviceToken(_fcmToken!);
-    }
+  /// Setează handler pentru mesaje noi
+  void setOnNewMessage(Function(Map<String, dynamic>) handler) {
+    _onNewMessage = handler;
   }
 
-  /// Obține token-ul FCM curent
-  String? get fcmToken => _fcmToken;
+  /// Setează handler pentru schimbări de conexiune
+  void setOnConnectionChanged(Function(bool) handler) {
+    _onConnectionChanged = handler;
+  }
+
+  /// Deconectează de la WebSocket și ntfy (când utilizatorul face logout)
+  Future<void> disconnect() async {
+    _notificationSubscription?.cancel();
+    _messageSubscription?.cancel();
+    _connectionSubscription?.cancel();
+    _wsService.disconnect();
+    _ntfyService.disconnect();
+    await _backgroundService.stopService();
+    _activeConversationId = null;
+    _currentUserId = null;
+    _currentNtfyTopic = null;
+    print('🔌 [PushNotification] Disconnected');
+  }
+
+  /// Cleanup
+  void dispose() {
+    disconnect();
+    _wsService.dispose();
+    _ntfyService.dispose();
+  }
 }
 
 /// Payload pentru notificări
 class NotificationPayload {
+  final String id;
   final String title;
   final String body;
   final String type;
   final Map<String, dynamic> data;
 
   NotificationPayload({
+    required this.id,
     required this.title,
     required this.body,
     required this.type,

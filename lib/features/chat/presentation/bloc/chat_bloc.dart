@@ -254,10 +254,27 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     Emitter<ChatState> emit,
   ) {
     final currentState = state;
+    
+    print('💬 [ChatBloc] NewMessageReceived - state: ${currentState.runtimeType}');
+    print('💬 [ChatBloc] Message: ${event.message.content} (isOwn: ${event.message.isOwn})');
 
     if (currentState is MessagesLoaded &&
         currentState.conversationId == event.conversationId) {
+      // Skip if it's our own message (already added locally when sent)
+      if (event.message.isOwn) {
+        print('💬 [ChatBloc] Skipping - own message');
+        return;
+      }
+      
+      // Skip if message already exists (prevent duplicates)
+      final messageExists = currentState.messages.any((m) => m.id == event.message.id);
+      if (messageExists) {
+        print('💬 [ChatBloc] Skipping - message already exists');
+        return;
+      }
+      
       // Add to current chat
+      print('💬 [ChatBloc] Adding message to chat (${currentState.messages.length} -> ${currentState.messages.length + 1})');
       final updatedMessages = [...currentState.messages, event.message];
       _messagesCache[event.conversationId] = updatedMessages;
 

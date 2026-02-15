@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:my_atlas/features/social/presentation/widgets/feed_post_card.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/tile_server_config.dart';
 import '../../domain/entities/map_item.dart';
 import '../bloc/discover_bloc.dart';
 import '../bloc/discover_event.dart';
@@ -132,9 +133,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ),
                 children: [
                   TileLayer(
-                    urlTemplate:
-                        'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-                    subdomains: const ['a', 'b', 'c', 'd'],
+                    urlTemplate: TileServerConfig.rasterTileUrlTemplate,
+                    subdomains: TileServerConfig.subdomains,
                   ),
 
                   // CLUSTERING (Postări + POI)
@@ -364,7 +364,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
 
         if (item is MapItemPoi) {
           title = item.poi.title;
-          subtitle = "Point of Interest (Mapbox)";
+          subtitle = "Point of Interest";
           icon = _getIconForType(item.poi.type);
         } else if (item is MapItemPost) {
           title = item.post.userName;
@@ -484,7 +484,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ),
 
 
-              // --- BUTON PENTRU POI (Locație Mapbox) ---
+              // --- BUTON PENTRU POI ---
               if (item is MapItemPoi)
                 SizedBox(
                   width: double.infinity,

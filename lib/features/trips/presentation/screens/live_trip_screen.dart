@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/tile_server_config.dart';
 import '../../../../core/services/routing_service.dart';
 import '../../../../core/services/trip_state_service.dart';
 import '../../../../core/services/connectivity_service.dart';
@@ -727,7 +728,7 @@ class _LiveTripScreenState extends State<LiveTripScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: TileServerConfig.rasterTileUrlTemplate,
                 userAgentPackageName: 'com.r_k_blank.my_atlas',
                 // Use cached tiles when available (offline or hybrid mode)
                 tileProvider: _hasOfflineTiles 
@@ -1479,7 +1480,8 @@ class _LiveTripScreenState extends State<LiveTripScreen> {
                       onPressed: () async {
                         Navigator.pop(ctx);
                         _stopTracking();
-                        await _tripStateService.clearTripState(keepPhotos: true);
+                        // Archive trip instead of just clearing
+                        await _tripStateService.archiveCurrentTrip();
                         _shareTrip();
                       },
                       icon: const Icon(Icons.share, size: 16, color: Colors.white),
@@ -1500,11 +1502,18 @@ class _LiveTripScreenState extends State<LiveTripScreen> {
                       onPressed: () async {
                         Navigator.pop(ctx);
                         _stopTracking();
-                        await _tripStateService.clearTripState();
-                        Navigator.pop(context); // Go back to trip details
+                        // Archive trip instead of clearing
+                        await _tripStateService.archiveCurrentTrip();
+                        
+                        if (mounted) {
+                          Navigator.pop(context); // Go back to trip details
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Trip ended and saved to history')),
+                          );
+                        }
                       },
-                      icon: const Icon(Icons.stop, size: 16),
-                      label: const Text('End Trip', style: TextStyle(fontSize: 13)),
+                      icon: const Icon(Icons.archive, size: 16),
+                      label: const Text('Save & End', style: TextStyle(fontSize: 13)),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
@@ -1601,6 +1610,8 @@ class _LiveTripScreenState extends State<LiveTripScreen> {
     );
   }
   
+
+
   Widget _buildEndTripStat(IconData icon, String value, String label) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

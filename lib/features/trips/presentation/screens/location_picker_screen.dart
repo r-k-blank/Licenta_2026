@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/tile_server_config.dart';
 
 class LocationPickerScreen extends StatefulWidget {
   final LatLng? initialLocation;
@@ -49,7 +50,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
         ),
         children: [
           TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            urlTemplate: TileServerConfig.rasterTileUrlTemplate,
             userAgentPackageName: 'com.r_k_blank.my_atlas',
           ),
           MarkerLayer(

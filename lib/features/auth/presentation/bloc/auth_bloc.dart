@@ -1,10 +1,12 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../../../core/services/secure_storage_service.dart';
 import 'auth_event.dart';
 import 'auth_state.dart';
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final AuthRepository _authRepository;
+  String? _cachedToken; // Cache token pentru WebSocket
 
   AuthBloc({required AuthRepository authRepository})
       : _authRepository = authRepository,
@@ -23,6 +25,13 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthSignUpPressed>(_onSignUpPressed);
     on<AuthLoginPressed>(_onLoginPressed);
     on<AuthUpdateProfile>(_onUpdateProfile);
+    
+    // Preîncarcă token-ul
+    _loadToken();
+  }
+  
+  Future<void> _loadToken() async {
+    _cachedToken = await SecureStorageService.getAccessToken();
   }
 
   // --- HANDLERS ---
@@ -31,11 +40,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     AuthSubscriptionRequested event,
     Emitter<AuthState> emit,
   ) async {
+    // Reîncarcă token-ul la fiecare subscription
+    _cachedToken = await SecureStorageService.getAccessToken();
+    
     await emit.forEach(
       _authRepository.user,
       onData: (user) {
         if (user.isNotEmpty) {
-          return AuthState.authenticated(user);
+          return AuthState.authenticated(user, token: _cachedToken);
         }
         return const AuthState.unauthenticated();
       },

@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
+import '../constants/tile_server_config.dart';
 
 /// Service for managing offline data: map tiles, routes, and sync queue
 class OfflineService {
@@ -350,7 +351,7 @@ class OfflineService {
       }
       
       try {
-        final url = 'https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png';
+        final url = TileServerConfig.getTileDownloadUrl(tile.z, tile.x, tile.y);
         final response = await http.get(
           Uri.parse(url),
           headers: {'User-Agent': 'ATLAS Travel App'},
@@ -436,7 +437,8 @@ class OfflineService {
       where: 'trip_id = ?',
       whereArgs: [tripId],
     );
-    return result.isNotEmpty && (result.first['tiles_count'] as int) > 0;
+    // Return true if entry exists (even if tiles_count is 0, maybe only routes were cached)
+    return result.isNotEmpty;
   }
   
   /// Delete cached tiles for a trip

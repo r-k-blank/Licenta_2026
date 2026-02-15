@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:flutter_map/flutter_map.dart';
+import '../../../../core/constants/tile_server_config.dart';
 import '../../../../core/services/routing_service.dart';
 import '../../../../core/services/trip_state_service.dart';
 import '../../../../core/services/offline_service.dart';
@@ -500,13 +501,15 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
                         ),
                       )
                     : Icon(
-                        _isDownloadedOffline ? Icons.cloud_done : Icons.cloud_download,
+                        _isDownloadedOffline ? Icons.offline_pin : Icons.cloud_download,
                         color: _isDownloadedOffline ? AppColors.success : Colors.blue,
                         size: 22,
                       ),
               ),
               tooltip: _isDownloadedOffline ? 'Available Offline' : 'Download for Offline',
-              onPressed: _isDownloading ? null : () => _showOfflineDialog(),
+              onPressed: (_isDownloading || _isDownloadedOffline) ? () {
+                 if (_isDownloadedOffline) _showOfflineDialog();
+              } : () => _showOfflineDialog(),
             ),
           ),
           // Start/Resume Trip button
@@ -1661,7 +1664,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
               ),
               children: [
                 TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  urlTemplate: TileServerConfig.rasterTileUrlTemplate,
                   userAgentPackageName: 'com.r_k_blank.my_atlas',
                 ),
                 if (routePoints.isNotEmpty)

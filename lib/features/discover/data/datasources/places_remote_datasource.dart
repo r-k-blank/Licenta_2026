@@ -1,12 +1,9 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+import '../../../../core/services/api_service.dart';
 import '../models/place_model.dart';
 
 class PlacesRemoteDataSource {
-  // Cloudflare Tunnel - acces de oriunde
-  static String get _baseUrl {
-    return 'http://192.168.1.7:3000';
-  }
+  final ApiService _api = ApiService();
 
   Future<List<PlaceModel>> getNearbyPlaces({
     required double lat,
@@ -21,22 +18,69 @@ class PlacesRemoteDataSource {
       if (query != null && query.isNotEmpty) 'q': query,
     };
 
-    final uri = Uri.parse('$_baseUrl/places/search').replace(queryParameters: queryParams);
-
     try {
-      print("🔌 [HTTP] GET Request to: $uri");
-      final response = await http.get(uri).timeout(const Duration(seconds: 10)); // 10 secunde timeout
+      final response = await _api.get('/places/search', queryParameters: queryParams);
 
-      print("🔌 [HTTP] Response Status: ${response.statusCode}");
       if (response.statusCode == 200) {
-        final List<dynamic> data = json.decode(response.body);
+        final List<dynamic> data = response.data;
         return data.map((json) => PlaceModel.fromJson(json)).toList();
       } else {
-        throw Exception('Failed to load places: ${response.statusCode} | Body: ${response.body}');
+        throw Exception('Failed to load places: ${response.statusCode}');
       }
     } catch (e) {
       print("🔌 [HTTP] EXCEPTION: $e");
       throw Exception('Network error: $e');
     }
+  }
+
+  // Geocoding - search city/place by name via backend
+  Future<Map<String, double>?> searchCity(String query) async {
+    try {
+      final response = await _api.get(
+        '/places/geocode', 
+        queryParameters: {'q': query, 'limit': '1'}
+      );
+
+      if (response.statusCode == 200) {
+        final data = response.data;
+        // Backend returns an array of results
+        if (data is List && data.isNotEmpty) {
+          final first = data[0];
+          if (first['latitude'] != null && first['longitude'] != null) {
+            return {
+              'lat': (first['latitude'] as num).toDouble(),
+              'lon': (first['longitude'] as num).toDouble(),
+            };
+          }
+        }
+      }
+    } catch (e) {
+      print("🔌 [HTTP] Geocode EXCEPTION: $e");
+    }
+    return null;
+  }
+
+  // Reverse geocoding - get country from coordinates
+  Future<String?> getCountryFromCoordinates(double lat, double lon) async {
+    try {
+      final response = await _api.get(
+        '/places/reverse-geocode',
+        queryParameters: {'lat': lat.toString(), 'lon': lon.toString()},
+      );
+
+      if (response.statusCode == 200) {
+        final data = response.data;
+        if (data != null && data['country'] != null) {
+          return data['country'] as String;
+        }
+      }
+    } catch (e) {
+      print("🔌 [HTTP] Reverse geocode EXCEPTION: $e");
+    }
+    // Fallback: Hardcode for Moldova since that's the only OSM data we have
+    if (lat >= 45.5 && lat <= 48.5 && lon >= 27.0 && lon <= 30.5) {
+      return "Moldova";
+    }
+    return null;
   }
 }
