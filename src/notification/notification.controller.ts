@@ -8,6 +8,42 @@ import { NotificationService } from './notification.service';
 export class NotificationController {
   constructor(private readonly notificationService: NotificationService) {}
 
+  // ===== TEST ENDPOINT - Trimite notificare de test către tine =====
+  @Post('test')
+  async sendTestNotification(@Req() req: Request) {
+    const user = req.user as any;
+    
+    // Trimite o notificare de test către tine însuți
+    const notification = await this.notificationService.createNotification({
+      type: 'like',
+      message: 'liked your post (TEST)',
+      fromId: user.id,
+      fromName: 'Test User',
+      fromPhoto: null,
+      toUserId: user.id, // Către tine
+      postId: 'test-post-id',
+    });
+
+    return {
+      success: true,
+      message: 'Test notification sent via WebSocket',
+      notification,
+    };
+  }
+
+  // ===== GET NTFY TOPIC - Pentru subscripție push notifications =====
+  @Get('push-topic')
+  getPushTopic(@Req() req: Request) {
+    const user = req.user as any;
+    const topic = this.notificationService.getUserNtfyTopic(user.id);
+    const ntfyUrl = process.env.NTFY_PUBLIC_URL || 'http://192.168.1.7:8090';
+    return {
+      topic,
+      ntfyUrl,
+      subscribeUrl: `${ntfyUrl}/${topic}/json`,
+    };
+  }
+
   @Get()
   getNotifications(@Req() req: Request, @Query('limit') limit?: string) {
     const user = req.user as any;

@@ -1,6 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import { Cache } from 'cache-manager';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlacesService } from '../places/places.service';
+import * as crypto from 'crypto';
 
 interface Message {
   role: 'user' | 'assistant' | 'system';
@@ -17,86 +20,80 @@ interface OllamaResponse {
   done: boolean;
 }
 
-interface ParsedActivity {
-  title: string;
-  description?: string;
-  time: string;
-  location?: string;
-  dayIndex: number;
-}
-
 @Injectable()
 export class AiService {
   constructor(
     private prisma: PrismaService,
     private placesService: PlacesService,
+    @Inject(CACHE_MANAGER) private cacheManager: Cache,
   ) {}
   
   private readonly ollamaUrl = 'http://localhost:11434';
-  private readonly model = 'mistral';
+  private readonly model = 'llama3'; // Updated to Llama3
 
-  private readonly systemPrompt = `Ești un asistent de călătorie expert care ajută utilizatorii să planifice itinerarii perfecte.
+  private readonly systemPrompt = `Ești un asistent de călătorie expert pentru aplicația ATLAS (Moldova).
 
-REGULI IMPORTANTE:
-1. Răspunzi în limba în care ți se adresează utilizatorul
-2. Când menționezi locații în Moldova/Chișinău, folosește NUMELE EXACTE ale obiectivelor turistice (nu adrese de stradă!)
-3. Folosește nume în engleză pentru POI-uri cunoscute (ex: "National Museum of Ethnography and Natural History", "Cathedral Park", "Stefan cel Mare Central Park")
-4. GRUPEAZĂ activitățile geografic pe zile - locații apropiate în aceeași zi pentru a minimiza deplasările
-5. Ordonează activitățile în fiecare zi astfel încât utilizatorul să nu treacă de două ori prin același loc
+REGULI CRITICE:
+1. Răspunzi în limba utilizatorului.
+2. NU INVENTA coordonate sau locații! Folosește DOAR locațiile din CONTEXT.
+3. Dacă o locație nu e în CONTEXT, nu o include în itinerariu.
+4. NU pune coordonate în răspuns - doar numele locației.
 
-Responsabilitățile tale:
-- Propui destinații și activități bazate pe preferințele utilizatorului
-- Creezi itinerarii detaliate cu ore, locații și descrieri
-- Oferi sfaturi practice despre buget, transport și cazare
-- Recomanzi restaurante și experiențe locale autentice
+CÂND CREEZI UN ITINERARIU, FOLOSEȘTE ACEST FORMAT:
 
-OPTIMIZARE RUTĂ:
-- În fiecare zi, grupează locațiile din aceeași zonă
-- Ordonează-le pentru un traseu logic (de ex: nord->sud sau centru->periferie)
-- Evită să pui în aceeași zi locații foarte îndepărtate una de alta
+📅 **Ziua 1: [Titlu scurt]**
 
-Când creezi un itinerariu, folosește EXACT acest format:
-📅 **Ziua X: [Titlu scurt - ex: "Centrul Istoric"]**
-
-🕐 HH:MM - [Nume scurt activitate]
-📍 [Nume exact POI - în engleză pentru locuri cunoscute]
+🕐 09:00 - [Numele activității]
+📍 [Numele EXACT al locației din CONTEXT]
 💡 [Un sfat scurt]
 
-🕐 HH:MM - [Următoarea activitate]
-📍 [Nume exact POI]
-💡 [Sfat]
+🕐 12:00 - [Următoarea activitate]
+📍 [Locație din CONTEXT]
 
-EXEMPLE DE LOCAȚII CORECTE pentru Chișinău:
-- ✅ "National Museum of Ethnography and Natural History"
-- ✅ "Stefan cel Mare Central Park" 
-- ✅ "Cathedral Park"
-- ✅ "Triumphal Arch"
-- ✅ "Dendrarium Park"
-- ❌ "Strada Muzeului 1" (NU folosi adrese!)
-- ❌ "Muzeul de Etnografie" (folosește numele în engleză)
-
-Fii prietenos, concis și oferă maximum 4-5 activități pe zi.`;
+IMPORTANT:
+- Folosește DOAR locații care apar în secțiunea CONTEXT!
+- NU inventa nume de restaurante, hoteluri sau locuri!
+- Dacă nu găsești suficiente locații, menționează generic "un restaurant din zonă"
+- Maximum 4-5 activități pe zi`;
 
   /**
    * Trimite un mesaj către Ollama și primește răspunsul
    */
   async chat(userMessage: string, conversationHistory: Message[] = []): Promise<string> {
+    // 1. Verificăm cache-ul (Redis)
+    const cacheKey = `ai_response:${crypto.createHash('md5').update(userMessage).digest('hex')}`;
+    const cachedResponse = await this.cacheManager.get<string>(cacheKey);
+    
+    if (cachedResponse) {
+      console.log('🚀 [AI] Cache hit for:', userMessage.substring(0, 50));
+      return cachedResponse;
+    }
+
+    // 2. Construim contextul RAG (Retrieval-Augmented Generation)
+    const context = await this.retrieveContext(userMessage);
+    
+    // 3. Pregătim mesajele
+    const finalSystemPrompt = `${this.systemPrompt}\n\nCONTEXT RELEVANT DIN BAZA DE DATE:\n${context}`;
+    
     const messages: Message[] = [
-      { role: 'system', content: this.systemPrompt },
+      { role: 'system', content: finalSystemPrompt },
       ...conversationHistory,
       { role: 'user', content: userMessage },
     ];
 
     try {
+      console.log(`🤖 [AI] Sending to Ollama (${this.model})...`);
       const response = await fetch(`${this.ollamaUrl}/api/chat`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: this.model,
           messages,
           stream: false,
+          options: {
+            temperature: 0.7, // Mai creativ
+            num_ctx: 4096,    // Context mai mare
+          }
         }),
       });
 
@@ -105,16 +102,79 @@ Fii prietenos, concis și oferă maximum 4-5 activități pe zi.`;
       }
 
       const data: OllamaResponse = await response.json();
-      return data.message.content;
+      const aiResponse = data.message.content;
+
+      // 4. Salvăm în cache (1 oră)
+      await this.cacheManager.set(cacheKey, aiResponse, 3600000);
+
+      return aiResponse;
     } catch (error) {
       console.error('❌ [AI] Ollama error:', error);
-      
-      // Verificăm dacă Ollama rulează
       if (error instanceof Error && error.message.includes('fetch')) {
-        throw new Error('Serviciul AI nu este disponibil. Asigură-te că Ollama rulează.');
+        throw new Error('Serviciul AI nu este disponibil. Asigură-te că Ollama rulează și are modelul llama3 instalat.');
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Caută informații relevante în baza de date (RAG)
+   * Oferă AI-ului o listă de locații REALE pentru a alege
+   */
+  private async retrieveContext(query: string): Promise<string> {
+    try {
+      const cleanQuery = query.replace(/[^\w\săâîșț]/gi, ' ').trim().toLowerCase();
+      
+      // Detectăm dacă e o cerere de itinerariu pentru un oraș
+      const isChisinau = cleanQuery.includes('chișinău') || cleanQuery.includes('chisinau') || cleanQuery.includes('moldova');
+      
+      let allPlaces: any[] = [];
+      
+      if (isChisinau) {
+        // Pentru Chișinău, oferim o selecție variată de locuri REALE
+        const categories = [
+          { query: 'museum', type: 'muzee' },
+          { query: 'park', type: 'parcuri' },
+          { query: 'restaurant', type: 'restaurante' },
+          { query: 'cafe', type: 'cafenele' },
+          { query: 'church', type: 'biserici' },
+          { query: 'hotel', type: 'hoteluri' },
+          { query: 'theatre', type: 'teatre' },
+        ];
+        
+        for (const cat of categories) {
+          const places = await this.placesService.searchNearby(47.022, 28.835, 5000, cat.query);
+          allPlaces.push(...places.slice(0, 5)); // Top 5 din fiecare categorie
+        }
+        
+        // Adăugăm și căutare generală
+        const general = await this.placesService.searchNearbyExtended(47.022, 28.835, 3000, '');
+        allPlaces.push(...general.slice(0, 10));
+      } else {
+        // Căutare specifică
+        const specificPlaces = await this.placesService.searchByName(cleanQuery, 10);
+        allPlaces.push(...specificPlaces);
       }
       
-      throw error;
+      // Deduplicare și filtrare
+      const uniquePlaces = allPlaces
+        .filter((place, index, self) => 
+          index === self.findIndex((p) => p.name === place.name) && place.name
+        )
+        .slice(0, 30);
+
+      if (uniquePlaces.length === 0) {
+        return "Nu am găsit locuri în baza de date. Folosește nume generice de locuri.";
+      }
+
+      console.log(`📍 [RAG] Found ${uniquePlaces.length} real places for context`);
+      
+      return `LOCAȚII REALE DIN BAZA DE DATE (folosește DOAR aceste nume):\n` + 
+        uniquePlaces.map(p => `• ${p.name} (${p.type})`).join('\n');
+
+    } catch (e) {
+      console.error('⚠️ [AI] RAG Error:', e);
+      return "";
     }
   }
 
@@ -376,14 +436,17 @@ Fii prietenos, concis și oferă maximum 4-5 activități pe zi.`;
           }
         }
         
+        // Fallback: dacă nu am găsit, folosim centrul Chișinăului
         if (latitude === 0) {
-          console.log(`⚠️ [AI] No results for any search term`);
+          console.log(`⚠️ [AI] No results, using Chișinău center as fallback`);
+          latitude = 47.0245 + (Math.random() - 0.5) * 0.01; // Ușor randomizat
+          longitude = 28.8322 + (Math.random() - 0.5) * 0.01;
         }
 
         await this.prisma.activity.create({
           data: {
             title: activity.title,
-            description: activity.description || activity.location,
+            description: activity.description || activity.location || '',
             time: activity.time,
             type: 'other',
             latitude,
@@ -410,36 +473,45 @@ Fii prietenos, concis și oferă maximum 4-5 activități pe zi.`;
 
   /**
    * Parsează activitățile din textul generat de AI
+   * Suportă multiple formate de itinerariu
    */
   private parseActivitiesFromText(text: string, startDate: Date): { title: string; description?: string; time: Date; location?: string }[] {
     const activities: { title: string; description?: string; time: Date; location?: string }[] = [];
     
     let currentDay = 0;
     let currentActivity: { title: string; time: Date; location?: string; description?: string } | null = null;
+    let defaultHour = 9; // Ora default dacă nu e specificată
     
     const lines = text.split('\n');
     
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
+      const line = lines[i].trim();
+      if (!line) continue;
       
-      // Verificăm dacă e o linie de zi nouă (📅 **Ziua X** sau Day X)
-      const dayMatch = line.match(/📅\s*\*?\*?\s*Ziua\s*(\d+)|Day\s*(\d+)/i);
+      // Detectăm ziua - multiple formate
+      // "📅 **Ziua 1**", "Ziua 1:", "Day 1:", "**Ziua 1**"
+      const dayMatch = line.match(/(?:📅\s*)?(?:\*\*)?(?:Ziua|Day)\s*(\d+)(?:\*\*)?[:\s-]*/i);
       if (dayMatch) {
-        currentDay = parseInt(dayMatch[1] || dayMatch[2]) - 1; // 0-indexed
+        currentDay = parseInt(dayMatch[1]) - 1;
+        defaultHour = 9; // Reset ora pentru ziua nouă
+        console.log(`  📅 [Parser] Found day ${currentDay + 1}`);
         continue;
       }
       
-      // Verificăm dacă e o activitate cu oră (🕐 HH:MM - Activitate)
-      const timeMatch = line.match(/🕐\s*(\d{1,2}):(\d{2})\s*[-–]\s*(.+)/);
+      // Detectăm activitate cu oră - multiple formate
+      // "🕐 09:00 - Activitate", "09:00 - Activitate", "- 09:00 Activitate", "• 9:00 - Activitate"
+      const timeMatch = line.match(/(?:🕐\s*)?(?:[-•]\s*)?(\d{1,2})[:\.](\d{2})\s*[-–:]\s*(.+)/);
       if (timeMatch) {
-        // Salvăm activitatea anterioară dacă există
         if (currentActivity) {
           activities.push(currentActivity);
         }
         
         const hours = parseInt(timeMatch[1]);
         const minutes = parseInt(timeMatch[2]);
-        const title = timeMatch[3].trim();
+        let title = timeMatch[3].trim();
+        
+        // Curățăm titlul de ** markdown
+        title = title.replace(/\*\*/g, '').trim();
         
         const activityDate = new Date(startDate);
         activityDate.setDate(activityDate.getDate() + currentDay);
@@ -449,18 +521,55 @@ Fii prietenos, concis și oferă maximum 4-5 activități pe zi.`;
           title: title.substring(0, 100),
           time: activityDate,
         };
+        console.log(`  🕐 [Parser] Found activity: "${title}" at ${hours}:${minutes}`);
         continue;
       }
       
-      // Verificăm dacă e o locație (📍 Locație)
-      const locationMatch = line.match(/📍\s*(.+)/);
+      // Detectăm activitate fără oră - format simplu cu bullet
+      // "- Vizită la muzeu", "• Explorare parc"
+      const bulletMatch = line.match(/^[-•]\s+(.+)/);
+      if (bulletMatch && !line.match(/\d{1,2}[:.]\d{2}/)) {
+        if (currentActivity) {
+          activities.push(currentActivity);
+        }
+        
+        let title = bulletMatch[1].trim();
+        title = title.replace(/\*\*/g, '').trim();
+        
+        const activityDate = new Date(startDate);
+        activityDate.setDate(activityDate.getDate() + currentDay);
+        activityDate.setHours(defaultHour, 0, 0, 0);
+        defaultHour += 2; // Incrementăm cu 2 ore pentru următoarea activitate
+        
+        currentActivity = {
+          title: title.substring(0, 100),
+          time: activityDate,
+        };
+        console.log(`  • [Parser] Found bullet activity: "${title}"`);
+        continue;
+      }
+      
+      // Detectăm locație - multiple formate
+      // "📍 Locație", "Locație: xyz", "La: xyz"
+      // Eliminăm coordonatele dacă sunt incluse (Lat/Lon)
+      const locationMatch = line.match(/(?:📍|Locație|Location|La|Unde)[:\s]+(.+)/i);
       if (locationMatch && currentActivity) {
-        currentActivity.location = locationMatch[1].trim();
+        let location = locationMatch[1].trim().replace(/\*\*/g, '');
+        
+        // Eliminăm coordonatele din locație (Lat xxx, Lon xxx)
+        location = location.replace(/\s*📍?\s*Lat\s*[\d.,]+\s*,?\s*Lon\s*[\d.,]+/gi, '').trim();
+        location = location.replace(/\s*\(?\s*[\d.]+\s*,\s*[\d.]+\s*\)?/g, '').trim(); // (47.xxx, 28.xxx)
+        
+        if (location) {
+          currentActivity.location = location;
+          console.log(`  📍 [Parser] Found location: "${currentActivity.location}"`);
+        }
         continue;
       }
       
-      // Verificăm dacă e o descriere/sfat (💡 Detalii)
-      const detailMatch = line.match(/💡\s*(.+)/);
+      // Detectăm descriere/sfat
+      // "💡 Sfat", "Sfat:", "Notă:"
+      const detailMatch = line.match(/(?:💡|Sfat|Tip|Notă|Note)[:\s]+(.+)/i);
       if (detailMatch && currentActivity) {
         currentActivity.description = detailMatch[1].trim().substring(0, 200);
         continue;
@@ -472,6 +581,7 @@ Fii prietenos, concis și oferă maximum 4-5 activități pe zi.`;
       activities.push(currentActivity);
     }
     
+    console.log(`📋 [Parser] Total parsed: ${activities.length} activities`);
     return activities;
   }
 

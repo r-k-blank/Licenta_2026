@@ -242,7 +242,18 @@ export class ChatService {
       }),
     ]);
 
-    // Send notification to receiver
+    const formattedMessage = this.formatMessage(message, userId);
+
+    // Send real-time message via WebSocket
+    // Format message for receiver (isOwn should be false for them)
+    const messageForReceiver = this.formatMessage(message, receiverId);
+    console.log(`📤 [Chat] Sending real-time message to ${receiverId} in conversation ${conversationId}`);
+    this.notificationService.sendChatMessage(receiverId, {
+      ...messageForReceiver,
+      conversationId,
+    });
+
+    // Send notification to receiver (stored in DB + WebSocket)
     await this.notificationService.createNotification({
       type: 'new_message',
       message: messagePreview,
@@ -253,7 +264,7 @@ export class ChatService {
       conversationId,
     });
 
-    return this.formatMessage(message, userId);
+    return formattedMessage;
   }
 
   // ===== MARK MESSAGES AS READ =====

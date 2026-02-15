@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationGateway } from './notification.gateway';
+import { NtfyService } from './ntfy.service';
 
 // Notification types enum for better type safety
 export enum NotificationType {
@@ -28,7 +30,12 @@ export interface CreateNotificationData {
 
 @Injectable()
 export class NotificationService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Inject(forwardRef(() => NotificationGateway))
+    private notificationGateway: NotificationGateway,
+    private ntfyService: NtfyService,
+  ) {}
 
   // ===== GET NOTIFICATIONS =====
   async getNotifications(userId: string, limit = 50) {
@@ -58,23 +65,26 @@ export class NotificationService {
     });
 
     // Don't create duplicate notifications for same action in short time
-    const recentDuplicate = await this.prisma.notification.findFirst({
-      where: {
-        type: data.type,
-        fromId: data.fromId,
-        toUserId: data.toUserId,
-        postId: data.postId,
-        commentId: data.commentId,
-        conversationId: data.conversationId,
-        createdAt: {
-          gte: new Date(Date.now() - 60000), // Within last minute
+    // EXCEPT for messages - each message should have its own notification
+    if (data.type !== NotificationType.NEW_MESSAGE) {
+      const recentDuplicate = await this.prisma.notification.findFirst({
+        where: {
+          type: data.type,
+          fromId: data.fromId,
+          toUserId: data.toUserId,
+          postId: data.postId,
+          commentId: data.commentId,
+          conversationId: data.conversationId,
+          createdAt: {
+            gte: new Date(Date.now() - 60000), // Within last minute
+          },
         },
-      },
-    });
+      });
 
-    if (recentDuplicate) {
-      console.log('⚠️ [Notification] Duplicate found, skipping');
-      return recentDuplicate;
+      if (recentDuplicate) {
+        console.log('⚠️ [Notification] Duplicate found, skipping');
+        return recentDuplicate;
+      }
     }
 
     const notification = await this.prisma.notification.create({
@@ -101,40 +111,118 @@ export class NotificationService {
     return notification;
   }
 
-  // ===== SEND PUSH NOTIFICATION =====
+  // ===== SEND PUSH NOTIFICATION VIA WEBSOCKET + NTFY =====
   private async sendPushNotification(userId: string, notification: any) {
-    // Get user's device tokens
-    const tokens = await this.prisma.deviceToken.findMany({
-      where: { userId, isActive: true },
-      select: { token: true, platform: true },
-    });
-
-    if (tokens.length === 0) return;
-
-    // Here you would integrate with FCM or another push service
-    // This is a placeholder for the actual implementation
+    // Build push payload
     const pushPayload = {
+      id: notification.id,
+      type: notification.type,
       title: this.getNotificationTitle(notification.type),
-      body: `${notification.fromName} ${notification.message}`,
-      data: {
-        type: notification.type,
-        notificationId: notification.id,
-        fromId: notification.fromId,
-        postId: notification.postId,
-        commentId: notification.commentId,
-        conversationId: notification.conversationId,
-      },
+      body: notification.message,
+      fromId: notification.fromId,
+      fromName: notification.fromName,
+      fromPhoto: notification.fromPhoto,
+      postId: notification.postId,
+      commentId: notification.commentId,
+      conversationId: notification.conversationId,
+      isRead: notification.isRead,
+      createdAt: notification.createdAt,
     };
 
-    console.log('📱 [Push] Would send to', tokens.length, 'devices:', pushPayload);
+    // Check if user is online via WebSocket
+    const isOnline = this.notificationGateway?.isUserOnline(userId) ?? false;
+    console.log(`📱 [Push] Sending to ${userId} (online: ${isOnline})`);
 
-    // TODO: Implement actual FCM integration
-    // Example with Firebase Admin SDK:
-    // await admin.messaging().sendMulticast({
-    //   tokens: tokens.map(t => t.token),
-    //   notification: { title: pushPayload.title, body: pushPayload.body },
-    //   data: pushPayload.data,
-    // });
+    // Send via WebSocket (real-time, for when app is open)
+    if (this.notificationGateway) {
+      this.notificationGateway.sendNotificationToUser(userId, pushPayload);
+    }
+
+    // Send via ntfy (for when app is closed/background)
+    // ntfy will handle delivery even when app is not running
+    this.sendViaNtfy(userId, notification).catch(err => 
+      console.error('ntfy notification error:', err)
+    );
+  }
+
+  // ===== SEND VIA NTFY (background push) =====
+  private async sendViaNtfy(userId: string, notification: any) {
+    const type = notification.type;
+    const fromName = notification.fromName || 'Someone';
+
+    switch (type) {
+      case NotificationType.LIKE:
+      case NotificationType.COMMENT_LIKE:
+        await this.ntfyService.sendLikeNotification(
+          userId,
+          fromName,
+          notification.postId,
+        );
+        break;
+
+      case NotificationType.COMMENT:
+      case NotificationType.REPLY:
+        await this.ntfyService.sendCommentNotification(
+          userId,
+          fromName,
+          notification.postId,
+          notification.message,
+        );
+        break;
+
+      case NotificationType.FOLLOW_REQUEST:
+        await this.ntfyService.sendFollowNotification(
+          userId,
+          fromName,
+          notification.fromId,
+          true,
+        );
+        break;
+
+      case NotificationType.NEW_FOLLOWER:
+      case NotificationType.FOLLOW_ACCEPTED:
+        await this.ntfyService.sendFollowNotification(
+          userId,
+          fromName,
+          notification.fromId,
+          false,
+        );
+        break;
+
+      case NotificationType.NEW_MESSAGE:
+        await this.ntfyService.sendMessageNotification(
+          userId,
+          fromName,
+          notification.conversationId,
+          notification.message,
+        );
+        break;
+
+      default:
+        await this.ntfyService.sendGenericNotification(
+          userId,
+          this.getNotificationTitle(type),
+          `${fromName} ${notification.message}`,
+          { type, notificationId: notification.id },
+        );
+    }
+  }
+
+  // ===== SEND CHAT MESSAGE VIA WEBSOCKET =====
+  sendChatMessage(userId: string, message: any) {
+    if (this.notificationGateway) {
+      this.notificationGateway.sendMessageToUser(userId, message);
+    }
+  }
+
+  // ===== CHECK IF USER IS ONLINE =====
+  isUserOnline(userId: string): boolean {
+    return this.notificationGateway?.isUserOnline(userId) ?? false;
+  }
+
+  // ===== GET USER'S NTFY TOPIC =====
+  getUserNtfyTopic(userId: string): string {
+    return this.ntfyService.getUserTopic(userId);
   }
 
   // ===== GET NOTIFICATION TITLE =====
