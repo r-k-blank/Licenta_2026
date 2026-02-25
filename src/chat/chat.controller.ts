@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Delete,
+  Patch,
   Body,
   Param,
   Query,
@@ -12,7 +13,15 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { Request } from 'express';
 import { ChatService } from './chat.service';
-import { CreateMessageDto, SendMessageInConversationDto } from './dto/create-message.dto';
+import {
+  AddConversationMembersDto,
+  CreateGroupConversationDto,
+  CreateMessageDto,
+  ForwardMessageDto,
+  MuteConversationDto,
+  SendMessageInConversationDto,
+  UpdateMessageDto,
+} from './dto/create-message.dto';
 
 @Controller('chat')
 @UseGuards(AuthGuard('jwt'))
@@ -36,6 +45,27 @@ export class ChatController {
     return this.chatService.getOrCreateConversation(user.id, otherUserId);
   }
 
+  // ===== CREATE GROUP CONVERSATION =====
+  @Post('groups')
+  createGroupConversation(
+    @Req() req: Request,
+    @Body() dto: CreateGroupConversationDto,
+  ) {
+    const user = req.user as any;
+    return this.chatService.createGroupConversation(user.id, dto);
+  }
+
+  // ===== ADD MEMBERS TO GROUP =====
+  @Post('conversations/:conversationId/members')
+  addMembers(
+    @Req() req: Request,
+    @Param('conversationId') conversationId: string,
+    @Body() dto: AddConversationMembersDto,
+  ) {
+    const user = req.user as any;
+    return this.chatService.addMembers(conversationId, user.id, dto.memberIds);
+  }
+
   // ===== GET CONVERSATION MESSAGES =====
   @Get('conversations/:conversationId/messages')
   getMessages(
@@ -50,6 +80,25 @@ export class ChatController {
       user.id,
       page ? parseInt(page) : 1,
       limit ? parseInt(limit) : 50,
+    );
+  }
+
+  // ===== SEARCH MESSAGES =====
+  @Get('conversations/:conversationId/messages/search')
+  searchMessages(
+    @Req() req: Request,
+    @Param('conversationId') conversationId: string,
+    @Query('q') query: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const user = req.user as any;
+    return this.chatService.searchMessages(
+      conversationId,
+      user.id,
+      query,
+      page ? parseInt(page) : 1,
+      limit ? parseInt(limit) : 30,
     );
   }
 
@@ -86,6 +135,49 @@ export class ChatController {
   deleteMessage(@Req() req: Request, @Param('messageId') messageId: string) {
     const user = req.user as any;
     return this.chatService.deleteMessage(messageId, user.id);
+  }
+
+  // ===== EDIT MESSAGE =====
+  @Patch('messages/:messageId')
+  editMessage(
+    @Req() req: Request,
+    @Param('messageId') messageId: string,
+    @Body() dto: UpdateMessageDto,
+  ) {
+    const user = req.user as any;
+    return this.chatService.editMessage(messageId, user.id, dto);
+  }
+
+  // ===== FORWARD MESSAGE =====
+  @Post('messages/:messageId/forward')
+  forwardMessage(
+    @Req() req: Request,
+    @Param('messageId') messageId: string,
+    @Body() dto: ForwardMessageDto,
+  ) {
+    const user = req.user as any;
+    return this.chatService.forwardMessage(messageId, user.id, dto);
+  }
+
+  // ===== MUTE CONVERSATION =====
+  @Post('conversations/:conversationId/mute')
+  muteConversation(
+    @Req() req: Request,
+    @Param('conversationId') conversationId: string,
+    @Body() dto: MuteConversationDto,
+  ) {
+    const user = req.user as any;
+    return this.chatService.muteConversation(conversationId, user.id, dto.durationHours);
+  }
+
+  // ===== UNMUTE CONVERSATION =====
+  @Delete('conversations/:conversationId/mute')
+  unmuteConversation(
+    @Req() req: Request,
+    @Param('conversationId') conversationId: string,
+  ) {
+    const user = req.user as any;
+    return this.chatService.unmuteConversation(conversationId, user.id);
   }
 
   // ===== DELETE CONVERSATION =====

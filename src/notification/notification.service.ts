@@ -210,8 +210,13 @@ export class NotificationService {
 
   // ===== SEND CHAT MESSAGE VIA WEBSOCKET =====
   sendChatMessage(userId: string, message: any) {
+    this.sendChatEvent(userId, 'new_message', message);
+  }
+
+  // ===== SEND CHAT EVENT VIA WEBSOCKET =====
+  sendChatEvent(userId: string, event: string, payload: any) {
     if (this.notificationGateway) {
-      this.notificationGateway.sendMessageToUser(userId, message);
+      this.notificationGateway.sendChatEventToUser(userId, event, payload);
     }
   }
 

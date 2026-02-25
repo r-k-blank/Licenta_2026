@@ -39,6 +39,16 @@ export class UserController {
     return this.userService.updateProfile(user.id, body);
   }
 
+  // ===== DELETE ACCOUNT =====
+  @Delete('me')
+  deleteAccount(
+    @Req() req: Request,
+    @Body() body: { password: string }
+  ) {
+    const user = req.user as any;
+    return this.userService.deleteAccount(user.id, body.password);
+  }
+
   // ===== SEARCH USERS =====
   @Get('search')
   searchUsers(
@@ -52,8 +62,9 @@ export class UserController {
 
   // ===== GET USER BY ID =====
   @Get(':userId')
-  getUserById(@Param('userId') userId: string) {
-    return this.userService.getUserById(userId);
+  getUserById(@Req() req: Request, @Param('userId') userId: string) {
+    const currentUser = req.user as any;
+    return this.userService.getUserById(userId, currentUser.id);
   }
 
   // ===== GET FOLLOWERS =====
@@ -82,6 +93,27 @@ export class UserController {
   unfollowUser(@Req() req: Request, @Param('userId') targetUserId: string) {
     const currentUser = req.user as any;
     return this.userService.unfollowUser(currentUser.id, targetUserId);
+  }
+
+  // ===== BLOCK USER =====
+  @Post(':userId/block')
+  blockUser(@Req() req: Request, @Param('userId') targetUserId: string) {
+    const currentUser = req.user as any;
+    return this.userService.blockUser(currentUser.id, targetUserId);
+  }
+
+  // ===== UNBLOCK USER =====
+  @Delete(':userId/block')
+  unblockUser(@Req() req: Request, @Param('userId') targetUserId: string) {
+    const currentUser = req.user as any;
+    return this.userService.unblockUser(currentUser.id, targetUserId);
+  }
+
+  // ===== GET BLOCKED USERS =====
+  @Get('me/blocked')
+  getBlockedUsers(@Req() req: Request) {
+    const currentUser = req.user as any;
+    return this.userService.getBlockedUsers(currentUser.id);
   }
 
   // ===== CHECK IF FOLLOWING =====

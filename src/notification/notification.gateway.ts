@@ -99,8 +99,13 @@ export class NotificationGateway implements OnGatewayConnection, OnGatewayDiscon
 
   // ===== SEND MESSAGE TO USER (for chat) =====
   sendMessageToUser(userId: string, message: any) {
-    console.log(`📤 [WS] Sending message to user:${userId}`);
-    this.server.to(`user:${userId}`).emit('new_message', message);
+    this.sendChatEventToUser(userId, 'new_message', message);
+  }
+
+  // ===== SEND GENERIC CHAT EVENT TO USER =====
+  sendChatEventToUser(userId: string, event: string, payload: any) {
+    console.log(`📤 [WS] Sending ${event} to user:${userId}`);
+    this.server.to(`user:${userId}`).emit(event, payload);
   }
 
   // ===== SEND TYPING INDICATOR =====

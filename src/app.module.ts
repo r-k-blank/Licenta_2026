@@ -11,6 +11,7 @@ import { NotificationModule } from './notification/notification.module';
 import { CommentModule } from './comment/comment.module';
 import { ChatModule } from './chat/chat.module';
 import { AiModule } from './ai/ai.module';
+import { EmailModule } from './email/email.module';
 import { CacheModule } from '@nestjs/cache-manager';
 import { redisStore } from 'cache-manager-redis-store';
 
@@ -49,6 +50,7 @@ import { redisStore } from 'cache-manager-redis-store';
     CommentModule,
     ChatModule,
     AiModule,
+    EmailModule,
   ],
 })
 export class AppModule {}

@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
 import { CreatePostDto } from './dto/create-post.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
@@ -8,208 +13,230 @@ export class PostService {
   constructor(
     private prisma: PrismaService,
     private notificationService: NotificationService,
-  ) { }
+  ) {}
 
   // ===== CREATE POST =====
   async create(userId: string, dto: CreatePostDto) {
-    try {
-      console.log('📝 [PostService] Creating post for user:', userId);
-      console.log('📝 [PostService] DTO:', JSON.stringify(dto, null, 2));
-      
-      // Luăm datele userului pentru userName și userPhoto
-      const user = await this.prisma.user.findUnique({
-        where: { id: userId },
-        select: { username: true, avatar: true, isPrivate: true }
-      });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { isPrivate: true },
+    });
 
-      console.log('📝 [PostService] User found:', user);
+    const hashtags = this.extractHashtags(dto);
 
-      const post = await this.prisma.post.create({
-        data: {
-          mainTitle: dto.mainTitle,
-          type: dto.type || 'single',
-          country: dto.country || 'Unknown',
-          isPrivate: dto.isPrivate ?? user?.isPrivate ?? false,
-          userId: userId,
-          items: {
-            create: dto.items.map((item, index) => ({
-              imageUrl: item.imageUrl,
-              locationName: item.locationName,
-              description: item.description,
-              latitude: item.latitude,
-              longitude: item.longitude,
-              orderIndex: item.orderIndex ?? index,
-            })),
-          },
+    const post = await this.prisma.post.create({
+      data: {
+        mainTitle: dto.mainTitle,
+        type: dto.type || 'single',
+        country: dto.country || 'Unknown',
+        isPrivate: dto.isPrivate ?? user?.isPrivate ?? false,
+        hashtags,
+        userId,
+        items: {
+          create: dto.items.map((item, index) => ({
+            imageUrl: item.imageUrl,
+            locationName: item.locationName,
+            description: item.description,
+            latitude: item.latitude,
+            longitude: item.longitude,
+            orderIndex: item.orderIndex ?? index,
+          })),
         },
-        include: {
-          items: true,
-          user: {
-            select: { id: true, username: true, avatar: true }
-          },
-          likes: { where: { userId }, select: { id: true } },
-          _count: { select: { likes: true, comments: true } }
-        },
-      });
+      },
+      include: this.postInclude(userId),
+    });
 
-      console.log('✅ [PostService] Post created:', post.id);
-      return this.formatPost(post, userId);
-    } catch (error) {
-      console.error('❌ [PostService] Error creating post:', error);
-      throw error;
-    }
+    return this.formatPost(post);
   }
 
   // ===== GET COMMUNITY FEED =====
-  async getCommunityFeed(userId: string) {
-    // Luăm lista de useri pe care îi urmărește
+  async getCommunityFeed(userId: string, cursor?: string, limit = 20) {
+    const safeLimit = this.normalizeLimit(limit);
+    const blockedIds = await this.getBlockedUserIds(userId);
+
     const following = await this.prisma.follow.findMany({
       where: { followerId: userId, status: 'active' },
-      select: { followingId: true }
+      select: { followingId: true },
     });
-    
-    const followingIds = following.map(f => f.followingId);
-    followingIds.push(userId); // Include și propriile postări
+
+    const followingIds = following.map((f) => f.followingId);
+    followingIds.push(userId);
 
     const posts = await this.prisma.post.findMany({
       where: {
-        OR: [
-          // Postări publice
-          { isPrivate: false },
-          // Postări de la cei urmăriți (inclusiv private)
-          { userId: { in: followingIds } }
-        ]
+        userId: { notIn: blockedIds },
+        OR: [{ isPrivate: false }, { userId: { in: followingIds } }],
       },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-      include: {
-        items: { orderBy: { orderIndex: 'asc' } },
-        user: { select: { id: true, username: true, avatar: true } },
-        likes: { where: { userId }, select: { id: true } },
-        _count: { select: { likes: true, comments: true } }
-      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      take: safeLimit + 1,
+      include: this.postInclude(userId),
     });
 
-    // Debug: log first post data
-    if (posts.length > 0) {
-      console.log('📊 [Feed] First post raw data:', {
-        id: posts[0].id,
-        commentsCount: posts[0].commentsCount,
-        _count: posts[0]._count,
-      });
-    }
-
-    return posts.map(post => this.formatPost(post, userId));
+    return this.paginatedResponse(posts, safeLimit);
   }
 
   // ===== GET TRENDING FEED =====
-  async getTrendingFeed(userId: string) {
+  async getTrendingFeed(userId: string, cursor?: string, limit = 20) {
+    const safeLimit = this.normalizeLimit(limit);
+    const blockedIds = await this.getBlockedUserIds(userId);
+
     const posts = await this.prisma.post.findMany({
-      where: { isPrivate: false },
-      orderBy: [
-        { likesCount: 'desc' },
-        { createdAt: 'desc' }
-      ],
-      take: 50,
+      where: {
+        isPrivate: false,
+        userId: { notIn: blockedIds },
+      },
+      orderBy: [{ likesCount: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      take: safeLimit + 1,
+      include: this.postInclude(userId),
+    });
+
+    return this.paginatedResponse(posts, safeLimit);
+  }
+
+  // ===== GET POSTS BY HASHTAG =====
+  async getPostsByHashtag(
+    userId: string,
+    tag: string,
+    cursor?: string,
+    limit = 20,
+  ) {
+    const safeLimit = this.normalizeLimit(limit);
+    const blockedIds = await this.getBlockedUserIds(userId);
+    const normalizedTag = this.normalizeHashtag(tag);
+
+    const posts = await this.prisma.post.findMany({
+      where: {
+        isPrivate: false,
+        userId: { notIn: blockedIds },
+        hashtags: { has: normalizedTag },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      take: safeLimit + 1,
+      include: this.postInclude(userId),
+    });
+
+    return this.paginatedResponse(posts, safeLimit);
+  }
+
+  // ===== GET SAVED POSTS =====
+  async getSavedPosts(userId: string) {
+    const blockedIds = await this.getBlockedUserIds(userId);
+    const following = await this.prisma.follow.findMany({
+      where: { followerId: userId, status: 'active' },
+      select: { followingId: true },
+    });
+    const visibleUserIds = new Set<string>([
+      userId,
+      ...following.map((f) => f.followingId),
+    ]);
+
+    const saved = await this.prisma.savedPost.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
       include: {
-        items: { orderBy: { orderIndex: 'asc' } },
-        user: { select: { id: true, username: true, avatar: true } },
-        likes: { where: { userId }, select: { id: true } },
-        _count: { select: { likes: true, comments: true } }
+        post: {
+          include: this.postInclude(userId),
+        },
       },
     });
 
-    return posts.map(post => this.formatPost(post, userId));
+    return saved
+      .filter((entry) => !!entry.post)
+      .filter((entry) => !blockedIds.includes(entry.post.userId))
+      .filter(
+        (entry) =>
+          entry.post.userId === userId ||
+          !entry.post.isPrivate ||
+          visibleUserIds.has(entry.post.userId),
+      )
+      .map((entry) => this.formatPost(entry.post));
   }
 
   // ===== GET USER POSTS =====
   async getUserPosts(targetUserId: string, requesterId: string) {
-    // Verificăm dacă are acces
+    const blocked = await this.isBlockedEitherWay(requesterId, targetUserId);
+    if (blocked) return [];
+
     const targetUser = await this.prisma.user.findUnique({
       where: { id: targetUserId },
-      select: { isPrivate: true }
+      select: { isPrivate: true },
     });
 
     if (targetUser?.isPrivate && targetUserId !== requesterId) {
-      // Verificăm dacă îl urmărește
       const isFollowing = await this.prisma.follow.findUnique({
         where: {
           followerId_followingId: {
             followerId: requesterId,
-            followingId: targetUserId
-          }
-        }
+            followingId: targetUserId,
+          },
+        },
       });
-      
+
       if (!isFollowing || isFollowing.status !== 'active') {
-        return []; // Nu are acces la postările private
+        return [];
       }
     }
 
     const posts = await this.prisma.post.findMany({
       where: { userId: targetUserId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        items: { orderBy: { orderIndex: 'asc' } },
-        user: { select: { id: true, username: true, avatar: true } },
-        likes: { where: { userId: requesterId }, select: { id: true } },
-        _count: { select: { likes: true, comments: true } }
-      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: this.postInclude(requesterId),
     });
 
-    return posts.map(post => this.formatPost(post, requesterId));
+    return posts.map((post) => this.formatPost(post));
   }
 
   // ===== GET SINGLE POST =====
   async findOne(postId: string, userId: string) {
     const post = await this.prisma.post.findUnique({
       where: { id: postId },
-      include: {
-        items: { orderBy: { orderIndex: 'asc' } },
-        user: { select: { id: true, username: true, avatar: true } },
-        likes: { where: { userId }, select: { id: true } },
-        _count: { select: { likes: true, comments: true } }
-      },
+      include: this.postInclude(userId),
     });
 
     if (!post) throw new NotFoundException('Post not found');
-    return this.formatPost(post, userId);
+
+    const blocked = await this.isBlockedEitherWay(userId, post.userId);
+    if (blocked) throw new ForbiddenException('Post unavailable');
+
+    return this.formatPost(post);
   }
 
   // ===== LIKE POST =====
   async likePost(postId: string, userId: string) {
-    // Verificăm dacă există deja like
+    const post = await this.prisma.post.findUnique({
+      where: { id: postId },
+      select: { userId: true, mainTitle: true },
+    });
+    if (!post) throw new NotFoundException('Post not found');
+
+    const blocked = await this.isBlockedEitherWay(userId, post.userId);
+    if (blocked) throw new ForbiddenException('Cannot interact with this post');
+
     const existingLike = await this.prisma.like.findUnique({
-      where: { userId_postId: { userId, postId } }
+      where: { userId_postId: { userId, postId } },
     });
 
     if (existingLike) {
       return { liked: true, message: 'Already liked' };
     }
 
-    // Obținem postul și userul pentru notificare
-    const post = await this.prisma.post.findUnique({
-      where: { id: postId },
-      select: { userId: true, mainTitle: true }
-    });
     const liker = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { username: true }
+      select: { username: true },
     });
 
-    // Creăm like-ul și actualizăm contorul
     await this.prisma.$transaction([
-      this.prisma.like.create({
-        data: { userId, postId }
-      }),
+      this.prisma.like.create({ data: { userId, postId } }),
       this.prisma.post.update({
         where: { id: postId },
-        data: { likesCount: { increment: 1 } }
-      })
+        data: { likesCount: { increment: 1 } },
+      }),
     ]);
 
-    // Trimitem notificare doar dacă nu e propriul post
-    if (post && post.userId !== userId) {
+    if (post.userId !== userId) {
       const postTitle = post.mainTitle || 'your post';
       await this.notificationService.createNotification({
         type: 'like',
@@ -226,7 +253,7 @@ export class PostService {
   // ===== UNLIKE POST =====
   async unlikePost(postId: string, userId: string) {
     const existingLike = await this.prisma.like.findUnique({
-      where: { userId_postId: { userId, postId } }
+      where: { userId_postId: { userId, postId } },
     });
 
     if (!existingLike) {
@@ -235,22 +262,78 @@ export class PostService {
 
     await this.prisma.$transaction([
       this.prisma.like.delete({
-        where: { userId_postId: { userId, postId } }
+        where: { userId_postId: { userId, postId } },
       }),
       this.prisma.post.update({
         where: { id: postId },
-        data: { likesCount: { decrement: 1 } }
-      })
+        data: { likesCount: { decrement: 1 } },
+      }),
     ]);
 
     return { liked: false };
+  }
+
+  // ===== SAVE POST =====
+  async savePost(postId: string, userId: string) {
+    const post = await this.prisma.post.findUnique({
+      where: { id: postId },
+      select: { id: true, userId: true },
+    });
+    if (!post) throw new NotFoundException('Post not found');
+
+    const blocked = await this.isBlockedEitherWay(userId, post.userId);
+    if (blocked) throw new ForbiddenException('Cannot interact with this post');
+
+    await this.prisma.savedPost.upsert({
+      where: { userId_postId: { userId, postId } },
+      update: {},
+      create: { userId, postId },
+    });
+
+    return { saved: true };
+  }
+
+  // ===== UNSAVE POST =====
+  async unsavePost(postId: string, userId: string) {
+    await this.prisma.savedPost.deleteMany({
+      where: { userId, postId },
+    });
+
+    return { saved: false };
+  }
+
+  // ===== REPORT POST =====
+  async reportPost(
+    postId: string,
+    reporterId: string,
+    payload: { reason: string; details?: string },
+  ) {
+    const post = await this.prisma.post.findUnique({
+      where: { id: postId },
+      select: { id: true, userId: true },
+    });
+    if (!post) throw new NotFoundException('Post not found');
+    if (!payload.reason?.trim()) {
+      throw new BadRequestException('Report reason is required');
+    }
+
+    await this.prisma.report.create({
+      data: {
+        postId,
+        reporterId,
+        reason: payload.reason.trim(),
+        details: payload.details?.trim() || null,
+      },
+    });
+
+    return { reported: true };
   }
 
   // ===== DELETE POST =====
   async remove(postId: string, userId: string) {
     const post = await this.prisma.post.findUnique({
       where: { id: postId },
-      select: { userId: true }
+      select: { userId: true },
     });
 
     if (!post) throw new NotFoundException('Post not found');
@@ -264,11 +347,21 @@ export class PostService {
   async update(postId: string, userId: string, dto: Partial<CreatePostDto>) {
     const post = await this.prisma.post.findUnique({
       where: { id: postId },
-      select: { userId: true }
+      select: { userId: true },
     });
 
     if (!post) throw new NotFoundException('Post not found');
     if (post.userId !== userId) throw new ForbiddenException('Not your post');
+
+    const hashtags = this.extractHashtags(dto);
+    const shouldUpdateHashtags =
+      dto.mainTitle !== undefined ||
+      dto.items !== undefined ||
+      dto.hashtags !== undefined;
+
+    if (dto.items) {
+      await this.prisma.postItem.deleteMany({ where: { postId } });
+    }
 
     const updated = await this.prisma.post.update({
       where: { id: postId },
@@ -276,23 +369,108 @@ export class PostService {
         mainTitle: dto.mainTitle,
         country: dto.country,
         isPrivate: dto.isPrivate,
+        ...(shouldUpdateHashtags ? { hashtags } : {}),
+        ...(dto.items
+          ? {
+              items: {
+                create: dto.items.map((item, index) => ({
+                  imageUrl: item.imageUrl,
+                  locationName: item.locationName,
+                  description: item.description,
+                  latitude: item.latitude,
+                  longitude: item.longitude,
+                  orderIndex: item.orderIndex ?? index,
+                })),
+              },
+            }
+          : {}),
       },
-      include: {
-        items: { orderBy: { orderIndex: 'asc' } },
-        user: { select: { id: true, username: true, avatar: true } },
-        _count: { select: { likes: true, comments: true } }
-      },
+      include: this.postInclude(userId),
     });
 
-    return this.formatPost(updated, userId);
+    return this.formatPost(updated);
+  }
+
+  private postInclude(currentUserId: string) {
+    return {
+      items: { orderBy: { orderIndex: 'asc' as const } },
+      user: { select: { id: true, username: true, avatar: true } },
+      likes: { where: { userId: currentUserId }, select: { id: true } },
+      savedBy: { where: { userId: currentUserId }, select: { id: true } },
+      _count: { select: { likes: true, comments: true } },
+    };
+  }
+
+  private normalizeLimit(limit: number) {
+    if (!Number.isFinite(limit) || limit <= 0) return 20;
+    return Math.min(limit, 50);
+  }
+
+  private async getBlockedUserIds(userId: string) {
+    const blocks = await this.prisma.block.findMany({
+      where: {
+        OR: [{ blockerId: userId }, { blockedId: userId }],
+      },
+      select: { blockerId: true, blockedId: true },
+    });
+
+    const ids = new Set<string>();
+    for (const block of blocks) {
+      if (block.blockerId !== userId) ids.add(block.blockerId);
+      if (block.blockedId !== userId) ids.add(block.blockedId);
+    }
+
+    return Array.from(ids);
+  }
+
+  private async isBlockedEitherWay(userId: string, otherUserId: string) {
+    const block = await this.prisma.block.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: otherUserId },
+          { blockerId: otherUserId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    });
+    return !!block;
+  }
+
+  private paginatedResponse(posts: any[], limit: number) {
+    const hasMore = posts.length > limit;
+    const items = hasMore ? posts.slice(0, limit) : posts;
+    const nextCursor = hasMore ? items[items.length - 1].id : null;
+
+    return {
+      items: items.map((post) => this.formatPost(post)),
+      nextCursor,
+      hasMore,
+    };
+  }
+
+  private normalizeHashtag(tag: string) {
+    return tag.replace(/^#/, '').trim().toLowerCase();
+  }
+
+  private extractHashtags(dto: Partial<CreatePostDto>) {
+    const source = [
+      dto.mainTitle || '',
+      ...(dto.items || []).map((item) => item.description || ''),
+    ].join(' ');
+
+    const matches = source.match(/#[a-zA-Z0-9_]+/g) || [];
+    const normalizedFromText = matches.map((tag) => this.normalizeHashtag(tag));
+    const normalizedFromDto = (dto.hashtags || []).map((tag) =>
+      this.normalizeHashtag(tag),
+    );
+
+    return Array.from(new Set([...normalizedFromText, ...normalizedFromDto]));
   }
 
   // ===== HELPER: Format post for response =====
-  private formatPost(post: any, currentUserId: string) {
-    // Folosim câmpul commentsCount din Post (incrementat la fiecare comentariu)
-    // ca backup folosim _count.comments (din relația cu Comment)
+  private formatPost(post: any) {
     const commentsCount = post.commentsCount ?? post._count?.comments ?? 0;
-    
+
     return {
       id: post.id,
       userId: post.userId,
@@ -302,17 +480,20 @@ export class PostService {
       type: post.type,
       country: post.country,
       isPrivate: post.isPrivate,
+      hashtags: post.hashtags || [],
       likes: post._count?.likes || post.likesCount || 0,
-      commentsCount: commentsCount,
+      commentsCount,
       isLiked: post.likes?.length > 0,
-      items: post.items?.map((item: any) => ({
-        id: item.id,
-        imageUrl: item.imageUrl,
-        locationName: item.locationName,
-        description: item.description,
-        latitude: item.latitude,
-        longitude: item.longitude,
-      })) || [],
+      isSaved: post.savedBy?.length > 0,
+      items:
+        post.items?.map((item: any) => ({
+          id: item.id,
+          imageUrl: item.imageUrl,
+          locationName: item.locationName,
+          description: item.description,
+          latitude: item.latitude,
+          longitude: item.longitude,
+        })) || [],
       timestamp: post.createdAt,
       createdAt: post.createdAt,
     };

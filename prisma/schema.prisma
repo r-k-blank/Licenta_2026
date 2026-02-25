@@ -10,16 +10,29 @@ datasource db {
 model User {
   id        String   @id @default(uuid())
   email     String   @unique
-  username  String?
+  username  String   @unique
   password  String
   avatar    String?
   bio       String?
   isPrivate Boolean  @default(false)
   
+  // Email verification
+  emailVerified           Boolean   @default(false)
+  verificationToken       String?
+  verificationTokenExpiry DateTime?
+  
+  // Password reset
+  passwordResetToken       String?
+  passwordResetTokenExpiry DateTime?
+  
   posts     Post[]
   likes     Like[]
   comments  Comment[]
   commentLikes CommentLike[]
+  savedPosts SavedPost[]
+  reports    Report[] @relation("ReportsByUser")
+  blockedUsers Block[] @relation("Blocker")
+  blockedByUsers Block[] @relation("Blocked")
   
   // Follow system
   followers Follow[] @relation("followers")
@@ -31,6 +44,9 @@ model User {
   // Conversations
   conversationsAsParticipant1 Conversation[] @relation("ConversationParticipant1")
   conversationsAsParticipant2 Conversation[] @relation("ConversationParticipant2")
+  createdConversations Conversation[] @relation("ConversationCreatedBy")
+  conversationMemberships ConversationMember[]
+  mutedConversations ConversationMute[]
   messages Message[]
   
   // Device tokens for push notifications
@@ -60,9 +76,46 @@ model Post {
   items       PostItem[]
   likes       Like[]
   comments    Comment[]
+  savedBy     SavedPost[]
+  reports     Report[]
+  hashtags    String[] @default([])
   
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+model SavedPost {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, postId])
+}
+
+model Report {
+  id             String   @id @default(uuid())
+  reason         String
+  details        String?
+  status         String   @default("pending")
+  reporterId     String
+  reporter       User     @relation("ReportsByUser", fields: [reporterId], references: [id], onDelete: Cascade)
+  postId         String
+  post           Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+}
+
+model Block {
+  id        String   @id @default(uuid())
+  blockerId String
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
 }
 
 // Pentru posturi cu multiple imagini (journey)
@@ -229,52 +282,97 @@ model CommentLike {
 // ===== CONVERSATIONS =====
 model Conversation {
   id          String   @id @default(uuid())
-  
+
+  // Conversation type
+  isGroup     Boolean  @default(false)
+  name        String?
+  avatar      String?
+  createdById String?
+  createdBy   User?    @relation("ConversationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
   // For direct messages between two users
-  participant1Id String
-  participant1   User   @relation("ConversationParticipant1", fields: [participant1Id], references: [id], onDelete: Cascade)
-  
-  participant2Id String
-  participant2   User   @relation("ConversationParticipant2", fields: [participant2Id], references: [id], onDelete: Cascade)
-  
+  participant1Id String?
+  participant1   User?   @relation("ConversationParticipant1", fields: [participant1Id], references: [id], onDelete: Cascade)
+
+  participant2Id String?
+  participant2   User?   @relation("ConversationParticipant2", fields: [participant2Id], references: [id], onDelete: Cascade)
+
+  members     ConversationMember[]
+  mutedBy     ConversationMute[]
   messages    Message[]
-  
+
   // Metadata
   lastMessageAt DateTime @default(now())
   lastMessagePreview String?
-  
+
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-  
+
   @@unique([participant1Id, participant2Id])
+}
+
+model ConversationMember {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String       @default("member")
+  joinedAt       DateTime     @default(now())
+  lastSeenAt     DateTime?
+
+  @@unique([conversationId, userId])
+}
+
+model ConversationMute {
+  id             String       @id @default(uuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mutedUntil     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@unique([conversationId, userId])
 }
 
 // ===== MESSAGES =====
 model Message {
   id          String   @id @default(uuid())
-  
+
   content     String
-  type        String   @default("text") // text, image, location
-  
+  type        String   @default("text") // text, image, location, voice
+
   senderId    String
   sender      User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
-  
+
   conversationId String
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  
+
   // Read receipts
   isRead      Boolean  @default(false)
   readAt      DateTime?
-  
+
+  // Editing / forwarding
+  editedAt    DateTime?
+  forwardedFromMessageId String?
+  forwardedFromMessage   Message? @relation("MessageForward", fields: [forwardedFromMessageId], references: [id], onDelete: SetNull)
+  forwardedMessages      Message[] @relation("MessageForward")
+
   // For image messages
   imageUrl    String?
-  
+
+  // For voice messages
+  audioUrl    String?
+  durationMs  Int?
+
   // For location sharing
   latitude    Float?
   longitude   Float?
   locationName String?
-  
+
   createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 // ===== DEVICE TOKENS (for Push Notifications) =====

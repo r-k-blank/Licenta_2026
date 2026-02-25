@@ -46,6 +46,11 @@ export class CreatePostDto {
   isPrivate?: boolean;
 
   @IsArray()
+  @IsString({ each: true })
+  @IsOptional()
+  hashtags?: string[];
+
+  @IsArray()
   @ValidateNested({ each: true })
   @Type(() => PostItemDto)
   items!: PostItemDto[];

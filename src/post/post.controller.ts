@@ -18,16 +18,56 @@ export class PostController {
 
   // ===== GET COMMUNITY FEED =====
   @Get('feed')
-  getCommunityFeed(@Req() req: Request) {
+  getCommunityFeed(
+    @Req() req: Request,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ) {
     const userId = (req.user as any).id;
-    return this.postService.getCommunityFeed(userId);
+    return this.postService.getCommunityFeed(
+      userId,
+      cursor,
+      limit ? parseInt(limit, 10) : undefined,
+    );
   }
 
   // ===== GET TRENDING FEED =====
   @Get('trending')
-  getTrendingFeed(@Req() req: Request) {
+  getTrendingFeed(
+    @Req() req: Request,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ) {
     const userId = (req.user as any).id;
-    return this.postService.getTrendingFeed(userId);
+    return this.postService.getTrendingFeed(
+      userId,
+      cursor,
+      limit ? parseInt(limit, 10) : undefined,
+    );
+  }
+
+  // ===== GET SAVED POSTS =====
+  @Get('saved')
+  getSavedPosts(@Req() req: Request) {
+    const userId = (req.user as any).id;
+    return this.postService.getSavedPosts(userId);
+  }
+
+  // ===== GET POSTS BY HASHTAG =====
+  @Get('hashtag/:tag')
+  getPostsByHashtag(
+    @Req() req: Request,
+    @Param('tag') tag: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const userId = (req.user as any).id;
+    return this.postService.getPostsByHashtag(
+      userId,
+      tag,
+      cursor,
+      limit ? parseInt(limit, 10) : undefined,
+    );
   }
 
   // ===== GET USER POSTS =====
@@ -70,6 +110,31 @@ export class PostController {
   update(@Req() req: Request, @Param('id') id: string, @Body() updatePostDto: Partial<CreatePostDto>) {
     const userId = (req.user as any).id;
     return this.postService.update(id, userId, updatePostDto);
+  }
+
+  // ===== SAVE POST =====
+  @Post(':id/save')
+  savePost(@Req() req: Request, @Param('id') postId: string) {
+    const userId = (req.user as any).id;
+    return this.postService.savePost(postId, userId);
+  }
+
+  // ===== UNSAVE POST =====
+  @Delete(':id/save')
+  unsavePost(@Req() req: Request, @Param('id') postId: string) {
+    const userId = (req.user as any).id;
+    return this.postService.unsavePost(postId, userId);
+  }
+
+  // ===== REPORT POST =====
+  @Post(':id/report')
+  reportPost(
+    @Req() req: Request,
+    @Param('id') postId: string,
+    @Body() body: { reason: string; details?: string },
+  ) {
+    const userId = (req.user as any).id;
+    return this.postService.reportPost(postId, userId, body);
   }
 
   // ===== DELETE POST =====

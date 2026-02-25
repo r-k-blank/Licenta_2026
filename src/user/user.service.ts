@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 
@@ -10,7 +15,12 @@ export class UserService {
   ) {}
 
   // ===== GET USER BY ID =====
-  async getUserById(userId: string) {
+  async getUserById(userId: string, requesterId?: string) {
+    if (requesterId && requesterId !== userId) {
+      const isBlocked = await this.isBlockedEitherWay(requesterId, userId);
+      if (isBlocked) throw new NotFoundException('User not found');
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
@@ -31,7 +41,7 @@ export class UserService {
 
   // ===== GET CURRENT USER PROFILE =====
   async getMyProfile(userId: string) {
-    return this.getUserById(userId);
+    return this.getUserById(userId, userId);
   }
 
   // ===== UPDATE PROFILE =====
@@ -68,13 +78,18 @@ export class UserService {
 
   // ===== SEARCH USERS =====
   async searchUsers(query: string, currentUserId: string, limit = 20) {
+    const blockedIds = await this.getBlockedUserIds(currentUserId);
+
     const users = await this.prisma.user.findMany({
       where: {
         OR: [
           { username: { contains: query, mode: 'insensitive' } },
           { email: { contains: query, mode: 'insensitive' } },
         ],
-        id: { not: currentUserId }, // Exclude current user
+        id: {
+          not: currentUserId,
+          notIn: blockedIds,
+        }, // Exclude current user + blocked users
       },
       take: limit,
       include: {
@@ -109,6 +124,11 @@ export class UserService {
   async followUser(followerId: string, targetUserId: string) {
     if (followerId === targetUserId) {
       throw new BadRequestException('Cannot follow yourself');
+    }
+
+    const isBlocked = await this.isBlockedEitherWay(followerId, targetUserId);
+    if (isBlocked) {
+      throw new ForbiddenException('Cannot follow this user');
     }
 
     const targetUser = await this.prisma.user.findUnique({
@@ -184,10 +204,13 @@ export class UserService {
 
   // ===== GET FOLLOWERS =====
   async getFollowers(userId: string, currentUserId: string) {
+    const blockedIds = await this.getBlockedUserIds(currentUserId);
+
     const followers = await this.prisma.follow.findMany({
       where: {
         followingId: userId,
         status: 'active',
+        followerId: { notIn: blockedIds },
       },
       include: {
         follower: {
@@ -215,10 +238,13 @@ export class UserService {
 
   // ===== GET FOLLOWING =====
   async getFollowing(userId: string, currentUserId: string) {
+    const blockedIds = await this.getBlockedUserIds(currentUserId);
+
     const following = await this.prisma.follow.findMany({
       where: {
         followerId: userId,
         status: 'active',
+        followingId: { notIn: blockedIds },
       },
       include: {
         following: {
@@ -313,6 +339,14 @@ export class UserService {
 
   // ===== CHECK IF FOLLOWING =====
   async isFollowing(followerId: string, targetUserId: string) {
+    const isBlocked = await this.isBlockedEitherWay(followerId, targetUserId);
+    if (isBlocked) {
+      return {
+        isFollowing: false,
+        status: 'blocked',
+      };
+    }
+
     const follow = await this.prisma.follow.findUnique({
       where: {
         followerId_followingId: {
@@ -326,6 +360,105 @@ export class UserService {
       isFollowing: follow !== null && follow.status === 'active',
       status: follow?.status || null,
     };
+  }
+
+  // ===== BLOCK USER =====
+  async blockUser(blockerId: string, targetUserId: string) {
+    if (blockerId === targetUserId) {
+      throw new BadRequestException('Cannot block yourself');
+    }
+
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true },
+    });
+    if (!target) throw new NotFoundException('User not found');
+
+    await this.prisma.$transaction([
+      this.prisma.block.upsert({
+        where: {
+          blockerId_blockedId: {
+            blockerId,
+            blockedId: targetUserId,
+          },
+        },
+        update: {},
+        create: {
+          blockerId,
+          blockedId: targetUserId,
+        },
+      }),
+      this.prisma.follow.deleteMany({
+        where: {
+          OR: [
+            { followerId: blockerId, followingId: targetUserId },
+            { followerId: targetUserId, followingId: blockerId },
+          ],
+        },
+      }),
+    ]);
+
+    return { blocked: true };
+  }
+
+  // ===== UNBLOCK USER =====
+  async unblockUser(blockerId: string, targetUserId: string) {
+    await this.prisma.block.deleteMany({
+      where: { blockerId, blockedId: targetUserId },
+    });
+
+    return { blocked: false };
+  }
+
+  // ===== GET BLOCKED USERS =====
+  async getBlockedUsers(userId: string) {
+    const blocks = await this.prisma.block.findMany({
+      where: { blockerId: userId },
+      include: {
+        blocked: {
+          select: {
+            id: true,
+            username: true,
+            avatar: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return blocks.map((b) => ({
+      id: b.blocked.id,
+      username: b.blocked.username,
+      avatar: b.blocked.avatar,
+      blockedAt: b.createdAt,
+    }));
+  }
+
+  // ===== DELETE ACCOUNT =====
+  async deleteAccount(userId: string, password: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    // Import argon2 for password verification
+    const argon = await import('argon2');
+    const pwMatches = await argon.verify(user.password, password);
+    
+    if (!pwMatches) {
+      throw new BadRequestException('Incorrect password');
+    }
+
+    // Delete user - cascades will handle related data
+    // The schema has onDelete: Cascade on most relations
+    await this.prisma.user.delete({
+      where: { id: userId },
+    });
+
+    return { message: 'Account deleted successfully' };
   }
 
   // ===== HELPER: Format user profile =====
@@ -342,5 +475,38 @@ export class UserService {
       followingCount: user._count.following,
       createdAt: user.createdAt,
     };
+  }
+
+  private async isBlockedEitherWay(userId: string, otherUserId: string) {
+    const block = await this.prisma.block.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: otherUserId },
+          { blockerId: otherUserId, blockedId: userId },
+        ],
+      },
+      select: { id: true },
+    });
+
+    return !!block;
+  }
+
+  private async getBlockedUserIds(userId: string) {
+    const blocks = await this.prisma.block.findMany({
+      where: {
+        OR: [{ blockerId: userId }, { blockedId: userId }],
+      },
+      select: {
+        blockerId: true,
+        blockedId: true,
+      },
+    });
+
+    const ids = new Set<string>();
+    for (const block of blocks) {
+      if (block.blockerId !== userId) ids.add(block.blockerId);
+      if (block.blockedId !== userId) ids.add(block.blockedId);
+    }
+    return Array.from(ids);
   }
 }
