@@ -165,6 +165,7 @@ class TripRepositoryImpl implements TripRepository {
     }
   }
 
+  @override
   Future<void> removeFromWishlist(String title) async {
     final success = await _tripApi.removeFromWishlist(title);
     if (success) {
@@ -207,6 +208,7 @@ class TripRepositoryImpl implements TripRepository {
     _wishlistController.add(_cachedWishlist);
   }
 
+  @override
   Future<bool> isInWishlist(String title) async {
     return await _tripApi.isInWishlist(title);
   }

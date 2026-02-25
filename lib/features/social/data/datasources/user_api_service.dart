@@ -190,6 +190,28 @@ class UserApiService {
       return false;
     }
   }
+
+  // ===== BLOCK USER =====
+  Future<bool> blockUser(String userId) async {
+    try {
+      final response = await _api.post('/users/$userId/block');
+      return response.data?['blocked'] == true;
+    } catch (e) {
+      print('❌ [UserApi] Error blocking user: $e');
+      return false;
+    }
+  }
+
+  // ===== UNBLOCK USER =====
+  Future<bool> unblockUser(String userId) async {
+    try {
+      final response = await _api.delete('/users/$userId/block');
+      return response.data?['blocked'] == false;
+    } catch (e) {
+      print('❌ [UserApi] Error unblocking user: $e');
+      return false;
+    }
+  }
 }
 
 // ===== HELPER CLASSES =====

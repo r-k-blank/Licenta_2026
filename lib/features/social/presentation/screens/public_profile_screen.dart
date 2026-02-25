@@ -119,6 +119,38 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
           "Explorer Profile",
           style: TextStyle(color: AppColors.primary),
         ),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: (value) async {
+              if (value == 'block') {
+                await socialRepo.blockUser(widget.targetUserId);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('User blocked')),
+                  );
+                  Navigator.pop(context);
+                }
+              } else if (value == 'unblock') {
+                await socialRepo.unblockUser(widget.targetUserId);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('User unblocked')),
+                  );
+                }
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'block',
+                child: Text('Block user'),
+              ),
+              PopupMenuItem(
+                value: 'unblock',
+                child: Text('Unblock user'),
+              ),
+            ],
+          ),
+        ],
         backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: AppColors.primary),
@@ -197,6 +229,11 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                             onPressedAction = () {
                               socialRepo.cancelFollowRequest(widget.targetUserId);
                             };
+                          } else if (status == 'blocked') {
+                            text = "Blocked";
+                            bgColor = Colors.red.shade100;
+                            textColor = Colors.red.shade800;
+                            onPressedAction = null;
                           } else {
                             text = "Follow";
                             bgColor = AppColors.secondary;
@@ -244,7 +281,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                                     borderRadius: BorderRadius.circular(20),
                                   ),
                                 ),
-                                onPressed: () => _startConversation(),
+                                onPressed: status == 'blocked' ? null : () => _startConversation(),
                                 icon: const Icon(
                                   Icons.message_outlined,
                                   size: 18,
@@ -269,6 +306,29 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                         stream: socialRepo.getFollowStatus(widget.targetUserId),
                         builder: (context, statusSnapshot) {
                           final status = statusSnapshot.data ?? 'none';
+
+                          // 🔒 ZONA PRIVATĂ
+                          if (status == 'blocked') {
+                            return Column(
+                              children: [
+                                const Divider(),
+                                const SizedBox(height: 40),
+                                Icon(
+                                  Icons.block,
+                                  size: 60,
+                                  color: Colors.grey[400],
+                                ),
+                                const SizedBox(height: 10),
+                                const Text(
+                                  "Blocked profile",
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
 
                           // 🔒 ZONA PRIVATĂ
                           if (_userProfile!.isPrivate && status != 'following') {

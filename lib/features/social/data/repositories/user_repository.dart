@@ -199,4 +199,24 @@ class UserRepository {
     _followersCountCache.clear();
     _followingCountCache.clear();
   }
+
+  // ===== BLOCK USER =====
+  Future<bool> blockUser(String targetUserId) async {
+    final success = await _userApi.blockUser(targetUserId);
+    if (success) {
+      _followStatusCache[targetUserId] = 'blocked';
+      _getFollowStatusController(targetUserId).add('blocked');
+    }
+    return success;
+  }
+
+  // ===== UNBLOCK USER =====
+  Future<bool> unblockUser(String targetUserId) async {
+    final success = await _userApi.unblockUser(targetUserId);
+    if (success) {
+      _followStatusCache[targetUserId] = 'none';
+      _getFollowStatusController(targetUserId).add('none');
+    }
+    return success;
+  }
 }

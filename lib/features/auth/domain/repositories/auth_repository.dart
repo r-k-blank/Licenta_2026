@@ -19,4 +19,17 @@ abstract class AuthRepository {
   });
   Future<void> updateProfile({String? name, String? photoPath});
 
+  // Password management
+  Future<void> forgotPassword(String email);
+  Future<void> resetPassword({required String token, required String newPassword});
+  Future<void> changePassword({required String currentPassword, required String newPassword});
+  
+  // Email verification
+  Future<void> resendVerificationEmail();
+  
+  // Username validation
+  Future<bool> checkUsernameAvailability(String username);
+  
+  // Account management (GDPR)
+  Future<void> deleteAccount(String password);
 }

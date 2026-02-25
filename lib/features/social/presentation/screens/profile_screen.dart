@@ -13,6 +13,7 @@ import '../../data/models/post_model.dart';
 import '../../../auth/presentation/screens/edit_profile_screen.dart';
 import 'user_posts_feed_screen.dart';
 import 'followers_list_screen.dart';
+import 'saved_posts_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -95,8 +96,10 @@ class ProfileScreen extends StatelessWidget {
 
                 const SizedBox(height: 16),
 
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
                   children: [
                     OutlinedButton.icon(
                       icon: const Icon(Icons.edit, size: 18),
@@ -113,7 +116,6 @@ class ProfileScreen extends StatelessWidget {
                         );
                       },
                     ),
-                    const SizedBox(width: 12),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.history, size: 18),
                       label: const Text("Trip History"),
@@ -122,6 +124,18 @@ class ProfileScreen extends StatelessWidget {
                           context,
                           MaterialPageRoute(
                             builder: (context) => const TripHistoryScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.bookmark, size: 18),
+                      label: const Text("Saved"),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const SavedPostsScreen(),
                           ),
                         );
                       },

@@ -7,6 +7,9 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 enum WSEventType {
   notification,
   newMessage,
+  messageUpdated,
+  messageDeleted,
+  messageRead,
   typing,
   connected,
   disconnected,
@@ -47,6 +50,18 @@ class WebSocketService {
   // Stream specific pentru mesaje chat
   Stream<Map<String, dynamic>> get messages => events
       .where((e) => e.type == WSEventType.newMessage)
+      .map((e) => e.data);
+
+  Stream<Map<String, dynamic>> get updatedMessages => events
+      .where((e) => e.type == WSEventType.messageUpdated)
+      .map((e) => e.data);
+
+  Stream<Map<String, dynamic>> get deletedMessages => events
+      .where((e) => e.type == WSEventType.messageDeleted)
+      .map((e) => e.data);
+
+  Stream<Map<String, dynamic>> get readReceipts => events
+      .where((e) => e.type == WSEventType.messageRead)
       .map((e) => e.data);
 
   // Stream specific pentru typing indicator
@@ -148,6 +163,27 @@ class WebSocketService {
       print('💬 [WS] Message received');
       _eventController.add(WSEvent(
         type: WSEventType.newMessage,
+        data: Map<String, dynamic>.from(data),
+      ));
+    });
+
+    _socket?.on('message_updated', (data) {
+      _eventController.add(WSEvent(
+        type: WSEventType.messageUpdated,
+        data: Map<String, dynamic>.from(data),
+      ));
+    });
+
+    _socket?.on('message_deleted', (data) {
+      _eventController.add(WSEvent(
+        type: WSEventType.messageDeleted,
+        data: Map<String, dynamic>.from(data),
+      ));
+    });
+
+    _socket?.on('message_read', (data) {
+      _eventController.add(WSEvent(
+        type: WSEventType.messageRead,
         data: Map<String, dynamic>.from(data),
       ));
     });

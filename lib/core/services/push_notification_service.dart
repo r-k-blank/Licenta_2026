@@ -47,6 +47,11 @@ class PushNotificationService {
   // Stream pentru notificări (pentru UI reactive)
   Stream<Map<String, dynamic>> get notificationStream => _wsService.notifications;
   Stream<Map<String, dynamic>> get messageStream => _wsService.messages;
+  Stream<Map<String, dynamic>> get messageUpdatedStream =>
+      _wsService.updatedMessages;
+  Stream<Map<String, dynamic>> get messageDeletedStream =>
+      _wsService.deletedMessages;
+  Stream<Map<String, dynamic>> get messageReadStream => _wsService.readReceipts;
   Stream<Map<String, dynamic>> get typingStream => _wsService.typingIndicators;
   bool get isConnected => _wsService.isConnected;
 

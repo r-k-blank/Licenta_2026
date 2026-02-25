@@ -56,6 +56,9 @@ class MessagesLoaded extends ChatState {
   final bool hasMore;
   final int currentPage;
   final bool isSending;
+  final bool isSearching;
+  final String searchQuery;
+  final List<MessageModel> searchResults;
 
   const MessagesLoaded({
     required this.conversationId,
@@ -64,6 +67,9 @@ class MessagesLoaded extends ChatState {
     this.hasMore = false,
     this.currentPage = 1,
     this.isSending = false,
+    this.isSearching = false,
+    this.searchQuery = '',
+    this.searchResults = const [],
   });
 
   @override
@@ -74,6 +80,9 @@ class MessagesLoaded extends ChatState {
         hasMore,
         currentPage,
         isSending,
+        isSearching,
+        searchQuery,
+        searchResults,
       ];
 
   MessagesLoaded copyWith({
@@ -83,6 +92,9 @@ class MessagesLoaded extends ChatState {
     bool? hasMore,
     int? currentPage,
     bool? isSending,
+    bool? isSearching,
+    String? searchQuery,
+    List<MessageModel>? searchResults,
   }) {
     return MessagesLoaded(
       conversationId: conversationId ?? this.conversationId,
@@ -91,6 +103,9 @@ class MessagesLoaded extends ChatState {
       hasMore: hasMore ?? this.hasMore,
       currentPage: currentPage ?? this.currentPage,
       isSending: isSending ?? this.isSending,
+      isSearching: isSearching ?? this.isSearching,
+      searchQuery: searchQuery ?? this.searchQuery,
+      searchResults: searchResults ?? this.searchResults,
     );
   }
 }

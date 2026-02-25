@@ -9,23 +9,61 @@ class SocialBloc extends Bloc<SocialEvent, SocialState> {
   SocialBloc({required PostRepository repository})
       : _repository = repository,
         super(SocialInitial()) {
-    
-    // 1. LATEST FEED (STREAM)
     on<LoadFeed>((event, emit) async {
       emit(SocialLoading());
-      await emit.forEach(
-        _repository.getCommunityFeed(),
-        onData: (posts) => SocialLoaded(posts),
-        onError: (error, stack) => SocialError(error.toString()),
-      );
+      try {
+        final posts = await _repository.loadInitialCommunityFeed();
+        emit(
+          SocialLoaded(
+            posts,
+            hasMore: _repository.hasMoreCommunity,
+            isTrending: false,
+          ),
+        );
+      } catch (e) {
+        emit(SocialError(e.toString()));
+      }
     });
 
-    // 2. TRENDING FEED (FUTURE)
     on<LoadTrendingFeed>((event, emit) async {
       emit(SocialLoading());
       try {
-        final posts = await _repository.getTrendingFeed();
-        emit(SocialLoaded(posts));
+        final posts = await _repository.getTrendingFeed(reset: true);
+        emit(
+          SocialLoaded(
+            posts,
+            hasMore: _repository.hasMoreTrending,
+            isTrending: true,
+          ),
+        );
+      } catch (e) {
+        emit(SocialError(e.toString()));
+      }
+    });
+
+    on<LoadMoreFeed>((event, emit) async {
+      final currentState = state;
+      if (currentState is! SocialLoaded ||
+          currentState.isLoadingMore ||
+          !currentState.hasMore) {
+        return;
+      }
+
+      emit(currentState.copyWith(isLoadingMore: true));
+      try {
+        final posts = currentState.isTrending
+            ? await _repository.loadMoreTrendingFeed()
+            : await _repository.loadMoreCommunityFeed();
+
+        emit(
+          currentState.copyWith(
+            posts: posts,
+            isLoadingMore: false,
+            hasMore: currentState.isTrending
+                ? _repository.hasMoreTrending
+                : _repository.hasMoreCommunity,
+          ),
+        );
       } catch (e) {
         emit(SocialError(e.toString()));
       }

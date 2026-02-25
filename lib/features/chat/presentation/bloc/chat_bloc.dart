@@ -1,15 +1,20 @@
+import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/services/connectivity_service.dart';
 import '../../data/datasources/chat_api_service.dart';
+import '../../data/datasources/chat_offline_service.dart';
 import '../../data/models/chat_models.dart';
 import 'chat_event.dart';
 import 'chat_state.dart';
 
 class ChatBloc extends Bloc<ChatEvent, ChatState> {
   final ChatApiService _chatApi = ChatApiService();
+  final ChatOfflineService _offline = ChatOfflineService.instance;
 
-  // Cache for messages by conversation
   final Map<String, List<MessageModel>> _messagesCache = {};
   final Map<String, int> _currentPages = {};
+  StreamSubscription<bool>? _connectivitySub;
+  bool _isOnline = ConnectivityService.instance.isOnline;
 
   ChatBloc() : super(ChatInitial()) {
     on<LoadConversations>(_onLoadConversations);
@@ -20,31 +25,62 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     on<LoadMoreMessages>(_onLoadMoreMessages);
     on<SendMessage>(_onSendMessage);
     on<DeleteMessage>(_onDeleteMessage);
+    on<EditMessage>(_onEditMessage);
+    on<ForwardMessage>(_onForwardMessage);
+    on<SearchMessages>(_onSearchMessages);
+    on<ClearMessageSearch>(_onClearMessageSearch);
     on<MarkConversationAsRead>(_onMarkAsRead);
     on<NewMessageReceived>(_onNewMessageReceived);
+    on<MessageUpdatedReceived>(_onMessageUpdatedReceived);
+    on<MessageDeletedReceived>(_onMessageDeletedReceived);
+    on<MessageReadReceiptReceived>(_onMessageReadReceiptReceived);
+    on<MuteConversation>(_onMuteConversation);
+    on<UnmuteConversation>(_onUnmuteConversation);
+
+    _connectivitySub = ConnectivityService.instance.connectivityStream.listen(
+      (isOnline) {
+        _isOnline = isOnline;
+        if (isOnline) {
+          _syncPendingMessages().then((synced) {
+            if (synced > 0) {
+              final current = state;
+              if (current is MessagesLoaded) {
+                add(LoadMessages(current.conversationId));
+              } else {
+                add(RefreshConversations());
+              }
+            }
+          });
+        }
+      },
+    );
   }
 
-  // ===== LOAD CONVERSATIONS =====
+  @override
+  Future<void> close() {
+    _connectivitySub?.cancel();
+    return super.close();
+  }
+
   Future<void> _onLoadConversations(
     LoadConversations event,
     Emitter<ChatState> emit,
   ) async {
     emit(ConversationsLoading());
-
     try {
       final conversations = await _chatApi.getConversations();
       final unreadCount = await _chatApi.getUnreadCount();
-
-      emit(ConversationsLoaded(
-        conversations: conversations,
-        totalUnreadCount: unreadCount,
-      ));
+      emit(
+        ConversationsLoaded(
+          conversations: conversations,
+          totalUnreadCount: unreadCount,
+        ),
+      );
     } catch (e) {
       emit(ConversationsError(e.toString()));
     }
   }
 
-  // ===== REFRESH CONVERSATIONS =====
   Future<void> _onRefreshConversations(
     RefreshConversations event,
     Emitter<ChatState> emit,
@@ -52,77 +88,71 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     try {
       final conversations = await _chatApi.getConversations();
       final unreadCount = await _chatApi.getUnreadCount();
-
-      emit(ConversationsLoaded(
-        conversations: conversations,
-        totalUnreadCount: unreadCount,
-      ));
-    } catch (e) {
-      // Keep current state on refresh error
-    }
+      emit(
+        ConversationsLoaded(
+          conversations: conversations,
+          totalUnreadCount: unreadCount,
+        ),
+      );
+    } catch (_) {}
   }
 
-  // ===== START CONVERSATION =====
   Future<void> _onStartConversation(
     StartConversation event,
     Emitter<ChatState> emit,
   ) async {
     emit(MessagesLoading());
-
     try {
       final conversation = await _chatApi.getOrCreateConversation(event.userId);
-
-      if (conversation != null) {
-        final messagesResponse = await _chatApi.getMessages(conversation.id);
-
-        _messagesCache[conversation.id] = messagesResponse.messages;
-        _currentPages[conversation.id] = 1;
-
-        emit(MessagesLoaded(
-          conversationId: conversation.id,
-          conversation: conversation,
-          messages: messagesResponse.messages,
-          hasMore: messagesResponse.hasMore,
-          currentPage: 1,
-        ));
-      } else {
+      if (conversation == null) {
         emit(const MessagesError('Could not start conversation'));
+        return;
       }
+      add(LoadMessages(conversation.id));
     } catch (e) {
       emit(MessagesError(e.toString()));
     }
   }
 
-  // ===== DELETE CONVERSATION =====
   Future<void> _onDeleteConversation(
     DeleteConversation event,
     Emitter<ChatState> emit,
   ) async {
     final success = await _chatApi.deleteConversation(event.conversationId);
-
     if (success) {
       _messagesCache.remove(event.conversationId);
       _currentPages.remove(event.conversationId);
-
-      // Reload conversations
       add(LoadConversations());
     }
   }
 
-  // ===== LOAD MESSAGES =====
   Future<void> _onLoadMessages(
     LoadMessages event,
     Emitter<ChatState> emit,
   ) async {
     emit(MessagesLoading());
-
     try {
-      final messagesResponse = await _chatApi.getMessages(event.conversationId);
+      if (_isOnline) {
+        await _syncPendingMessages();
+      }
+
+      MessagesResponse messagesResponse;
+      if (_isOnline) {
+        messagesResponse = await _chatApi.getMessages(event.conversationId);
+        await _offline.cacheMessages(event.conversationId, messagesResponse.messages);
+      } else {
+        final cached = await _offline.getCachedMessages(event.conversationId);
+        messagesResponse = MessagesResponse(
+          messages: cached,
+          total: cached.length,
+          page: 1,
+          totalPages: 1,
+        );
+      }
 
       _messagesCache[event.conversationId] = messagesResponse.messages;
       _currentPages[event.conversationId] = 1;
 
-      // We need the conversation details too
       final conversations = await _chatApi.getConversations();
       final conversation = conversations.firstWhere(
         (c) => c.id == event.conversationId,
@@ -134,63 +164,132 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
         ),
       );
 
-      emit(MessagesLoaded(
-        conversationId: event.conversationId,
-        conversation: conversation,
-        messages: messagesResponse.messages,
-        hasMore: messagesResponse.hasMore,
-        currentPage: 1,
-      ));
+      emit(
+        MessagesLoaded(
+          conversationId: event.conversationId,
+          conversation: conversation,
+          messages: messagesResponse.messages,
+          hasMore: messagesResponse.hasMore,
+          currentPage: 1,
+        ),
+      );
 
-      // Mark as read
-      add(MarkConversationAsRead(event.conversationId));
-    } catch (e) {
-      emit(MessagesError(e.toString()));
+      if (_isOnline) {
+        add(MarkConversationAsRead(event.conversationId));
+      }
+    } catch (_) {
+      final cached = await _offline.getCachedMessages(event.conversationId);
+      if (cached.isNotEmpty) {
+        ConversationModel conversation;
+        try {
+          final conversations = await _chatApi.getConversations();
+          conversation = conversations.firstWhere(
+            (c) => c.id == event.conversationId,
+            orElse: () => ConversationModel(
+              id: event.conversationId,
+              otherUser: const ChatUserModel(id: '', username: 'Unknown'),
+              lastMessageAt: DateTime.now(),
+              createdAt: DateTime.now(),
+            ),
+          );
+        } catch (_) {
+          conversation = ConversationModel(
+            id: event.conversationId,
+            otherUser: const ChatUserModel(id: '', username: 'Unknown'),
+            lastMessageAt: DateTime.now(),
+            createdAt: DateTime.now(),
+          );
+        }
+        emit(
+          MessagesLoaded(
+            conversationId: event.conversationId,
+            conversation: conversation,
+            messages: cached,
+            hasMore: false,
+            currentPage: 1,
+          ),
+        );
+      } else {
+        emit(const MessagesError('Could not load messages'));
+      }
     }
   }
 
-  // ===== LOAD MORE MESSAGES =====
   Future<void> _onLoadMoreMessages(
     LoadMoreMessages event,
     Emitter<ChatState> emit,
   ) async {
-    final currentState = state;
-    if (currentState is! MessagesLoaded || !currentState.hasMore) return;
-
+    final current = state;
+    if (current is! MessagesLoaded || !current.hasMore || !_isOnline) return;
     try {
-      final nextPage = currentState.currentPage + 1;
-      final messagesResponse = await _chatApi.getMessages(
+      final nextPage = current.currentPage + 1;
+      final response = await _chatApi.getMessages(
         event.conversationId,
         page: nextPage,
       );
-
-      final allMessages = [
-        ...messagesResponse.messages,
-        ...currentState.messages,
-      ];
-
-      _messagesCache[event.conversationId] = allMessages;
+      final all = [...response.messages, ...current.messages];
+      _messagesCache[event.conversationId] = all;
       _currentPages[event.conversationId] = nextPage;
-
-      emit(currentState.copyWith(
-        messages: allMessages,
-        hasMore: messagesResponse.hasMore,
-        currentPage: nextPage,
-      ));
-    } catch (e) {
-      // Keep current state on error
-    }
+      await _offline.cacheMessages(event.conversationId, all);
+      emit(
+        current.copyWith(
+          messages: all,
+          hasMore: response.hasMore,
+          currentPage: nextPage,
+        ),
+      );
+    } catch (_) {}
   }
 
-  // ===== SEND MESSAGE =====
   Future<void> _onSendMessage(
     SendMessage event,
     Emitter<ChatState> emit,
   ) async {
-    final currentState = state;
-    if (currentState is! MessagesLoaded) return;
+    final current = state;
+    if (current is! MessagesLoaded) return;
 
-    emit(currentState.copyWith(isSending: true));
+    emit(current.copyWith(isSending: true));
+
+    if (!_isOnline) {
+      final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
+      final localMessage = MessageModel(
+        id: localId,
+        content: event.content,
+        type: event.type,
+        senderId: 'me',
+        senderName: 'You',
+        isOwn: true,
+        isRead: false,
+        imageUrl: event.imageUrl,
+        audioUrl: event.audioUrl,
+        latitude: event.latitude,
+        longitude: event.longitude,
+        locationName: event.locationName,
+        createdAt: DateTime.now(),
+        isPending: true,
+      );
+
+      final updated = [...current.messages, localMessage];
+      _messagesCache[event.conversationId] = updated;
+      await _offline.cacheMessages(event.conversationId, updated);
+      await _offline.queuePendingMessage(
+        localId: localId,
+        conversationId: event.conversationId,
+        payload: {
+          'content': event.content,
+          'type': event.type.name,
+          'imageUrl': event.imageUrl,
+          'audioUrl': event.audioUrl,
+          'durationMs': event.durationMs,
+          'latitude': event.latitude,
+          'longitude': event.longitude,
+          'locationName': event.locationName,
+        },
+      );
+
+      emit(current.copyWith(messages: updated, isSending: false));
+      return;
+    }
 
     try {
       final message = await _chatApi.sendMessageInConversation(
@@ -198,93 +297,292 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
         content: event.content,
         type: event.type.name,
         imageUrl: event.imageUrl,
-        latitude: event.latitude,
-        longitude: event.longitude,
+        audioUrl: event.audioUrl,
+        durationMs: event.durationMs,
+        latitude: event.type == MessageType.location ? event.latitude : null,
+        longitude: event.type == MessageType.location ? event.longitude : null,
         locationName: event.locationName,
       );
 
       if (message != null) {
-        final updatedMessages = [...currentState.messages, message];
-        _messagesCache[event.conversationId] = updatedMessages;
-
-        emit(currentState.copyWith(
-          messages: updatedMessages,
-          isSending: false,
-        ));
+        final updated = [...current.messages, message];
+        _messagesCache[event.conversationId] = updated;
+        await _offline.cacheMessages(event.conversationId, updated);
+        emit(current.copyWith(messages: updated, isSending: false));
       } else {
-        emit(currentState.copyWith(isSending: false));
+        emit(current.copyWith(isSending: false));
       }
-    } catch (e) {
-      emit(currentState.copyWith(isSending: false));
+    } catch (_) {
+      emit(current.copyWith(isSending: false));
     }
   }
 
-  // ===== DELETE MESSAGE =====
   Future<void> _onDeleteMessage(
     DeleteMessage event,
     Emitter<ChatState> emit,
   ) async {
-    final currentState = state;
-    if (currentState is! MessagesLoaded) return;
+    final current = state;
+    if (current is! MessagesLoaded) return;
 
-    final success = await _chatApi.deleteMessage(event.messageId);
+    final success = _isOnline ? await _chatApi.deleteMessage(event.messageId) : true;
+    if (!success) return;
 
-    if (success) {
-      final updatedMessages = currentState.messages
-          .where((m) => m.id != event.messageId)
-          .toList();
+    final updated = current.messages.where((m) => m.id != event.messageId).toList();
+    _messagesCache[event.conversationId] = updated;
+    await _offline.removeCachedMessage(event.conversationId, event.messageId);
+    await _offline.cacheMessages(event.conversationId, updated);
+    emit(current.copyWith(messages: updated));
+  }
 
-      _messagesCache[event.conversationId] = updatedMessages;
+  Future<void> _onEditMessage(
+    EditMessage event,
+    Emitter<ChatState> emit,
+  ) async {
+    final current = state;
+    if (current is! MessagesLoaded || !_isOnline) return;
 
-      emit(currentState.copyWith(messages: updatedMessages));
+    final edited = await _chatApi.editMessage(
+      messageId: event.messageId,
+      content: event.content,
+    );
+    if (edited == null) return;
+
+    final updated = current.messages
+        .map((m) => m.id == event.messageId ? edited : m)
+        .toList();
+    _messagesCache[event.conversationId] = updated;
+    await _offline.cacheMessages(event.conversationId, updated);
+    emit(current.copyWith(messages: updated));
+  }
+
+  Future<void> _onForwardMessage(
+    ForwardMessage event,
+    Emitter<ChatState> emit,
+  ) async {
+    if (!_isOnline) return;
+    final forwarded = await _chatApi.forwardMessage(
+      messageId: event.messageId,
+      targetConversationId: event.targetConversationId,
+    );
+    if (forwarded == null) return;
+
+    final current = state;
+    if (current is MessagesLoaded &&
+        current.conversationId == event.targetConversationId) {
+      final updated = [...current.messages, forwarded];
+      _messagesCache[event.targetConversationId] = updated;
+      await _offline.cacheMessages(event.targetConversationId, updated);
+      emit(current.copyWith(messages: updated));
+    } else {
+      add(RefreshConversations());
     }
   }
 
-  // ===== MARK AS READ =====
+  Future<void> _onSearchMessages(
+    SearchMessages event,
+    Emitter<ChatState> emit,
+  ) async {
+    final current = state;
+    if (current is! MessagesLoaded) return;
+
+    final q = event.query.trim();
+    if (q.isEmpty) {
+      emit(current.copyWith(isSearching: false, searchQuery: '', searchResults: []));
+      return;
+    }
+
+    if (!_isOnline) {
+      final results = current.messages
+          .where((m) => m.content.toLowerCase().contains(q.toLowerCase()))
+          .toList();
+      emit(
+        current.copyWith(
+          isSearching: true,
+          searchQuery: q,
+          searchResults: results,
+        ),
+      );
+      return;
+    }
+
+    final response = await _chatApi.searchMessages(
+      conversationId: event.conversationId,
+      query: q,
+    );
+    emit(
+      current.copyWith(
+        isSearching: true,
+        searchQuery: q,
+        searchResults: response.messages,
+      ),
+    );
+  }
+
+  void _onClearMessageSearch(
+    ClearMessageSearch event,
+    Emitter<ChatState> emit,
+  ) {
+    final current = state;
+    if (current is! MessagesLoaded || current.conversationId != event.conversationId) {
+      return;
+    }
+    emit(current.copyWith(isSearching: false, searchQuery: '', searchResults: []));
+  }
+
   Future<void> _onMarkAsRead(
     MarkConversationAsRead event,
     Emitter<ChatState> emit,
   ) async {
-    await _chatApi.markAsRead(event.conversationId);
+    if (_isOnline) {
+      await _chatApi.markAsRead(event.conversationId);
+    }
   }
 
-  // ===== NEW MESSAGE RECEIVED (real-time) =====
   void _onNewMessageReceived(
     NewMessageReceived event,
     Emitter<ChatState> emit,
-  ) {
-    final currentState = state;
-    
-    print('💬 [ChatBloc] NewMessageReceived - state: ${currentState.runtimeType}');
-    print('💬 [ChatBloc] Message: ${event.message.content} (isOwn: ${event.message.isOwn})');
+  ) async {
+    final current = state;
+    if (current is MessagesLoaded && current.conversationId == event.conversationId) {
+      if (event.message.isOwn) return;
+      if (current.messages.any((m) => m.id == event.message.id)) return;
 
-    if (currentState is MessagesLoaded &&
-        currentState.conversationId == event.conversationId) {
-      // Skip if it's our own message (already added locally when sent)
-      if (event.message.isOwn) {
-        print('💬 [ChatBloc] Skipping - own message');
-        return;
+      final updated = [...current.messages, event.message];
+      _messagesCache[event.conversationId] = updated;
+      await _offline.cacheMessages(event.conversationId, updated);
+      emit(current.copyWith(messages: updated));
+
+      if (_isOnline) {
+        add(MarkConversationAsRead(event.conversationId));
       }
-      
-      // Skip if message already exists (prevent duplicates)
-      final messageExists = currentState.messages.any((m) => m.id == event.message.id);
-      if (messageExists) {
-        print('💬 [ChatBloc] Skipping - message already exists');
-        return;
-      }
-      
-      // Add to current chat
-      print('💬 [ChatBloc] Adding message to chat (${currentState.messages.length} -> ${currentState.messages.length + 1})');
-      final updatedMessages = [...currentState.messages, event.message];
-      _messagesCache[event.conversationId] = updatedMessages;
-
-      emit(currentState.copyWith(messages: updatedMessages));
-
-      // Mark as read since we're viewing
-      add(MarkConversationAsRead(event.conversationId));
-    } else if (currentState is ConversationsLoaded) {
-      // Update conversation list
+    } else if (current is ConversationsLoaded) {
       add(RefreshConversations());
     }
+  }
+
+  void _onMessageUpdatedReceived(
+    MessageUpdatedReceived event,
+    Emitter<ChatState> emit,
+  ) async {
+    final current = state;
+    if (current is! MessagesLoaded || current.conversationId != event.conversationId) {
+      return;
+    }
+
+    final updated = current.messages
+        .map((m) => m.id == event.message.id ? event.message : m)
+        .toList();
+    _messagesCache[event.conversationId] = updated;
+    await _offline.cacheMessages(event.conversationId, updated);
+    emit(current.copyWith(messages: updated));
+  }
+
+  void _onMessageDeletedReceived(
+    MessageDeletedReceived event,
+    Emitter<ChatState> emit,
+  ) async {
+    final current = state;
+    if (current is! MessagesLoaded || current.conversationId != event.conversationId) {
+      return;
+    }
+
+    final updated = current.messages.where((m) => m.id != event.messageId).toList();
+    _messagesCache[event.conversationId] = updated;
+    await _offline.cacheMessages(event.conversationId, updated);
+    emit(current.copyWith(messages: updated));
+  }
+
+  void _onMessageReadReceiptReceived(
+    MessageReadReceiptReceived event,
+    Emitter<ChatState> emit,
+  ) async {
+    final current = state;
+    if (current is! MessagesLoaded || current.conversationId != event.conversationId) {
+      return;
+    }
+
+    final updated = current.messages
+        .map(
+          (m) => m.isOwn && m.createdAt.isBefore(event.readAt)
+              ? m.copyWith(isRead: true, readAt: event.readAt)
+              : m,
+        )
+        .toList();
+    _messagesCache[event.conversationId] = updated;
+    await _offline.cacheMessages(event.conversationId, updated);
+    emit(current.copyWith(messages: updated));
+  }
+
+  Future<void> _onMuteConversation(
+    MuteConversation event,
+    Emitter<ChatState> emit,
+  ) async {
+    if (!_isOnline) return;
+    final success = await _chatApi.muteConversation(
+      event.conversationId,
+      durationHours: event.durationHours,
+    );
+    if (!success) return;
+    final current = state;
+    if (current is MessagesLoaded && current.conversationId == event.conversationId) {
+      emit(
+        current.copyWith(
+          conversation: current.conversation.copyWith(isMuted: true),
+        ),
+      );
+    }
+  }
+
+  Future<void> _onUnmuteConversation(
+    UnmuteConversation event,
+    Emitter<ChatState> emit,
+  ) async {
+    if (!_isOnline) return;
+    final success = await _chatApi.unmuteConversation(event.conversationId);
+    if (!success) return;
+    final current = state;
+    if (current is MessagesLoaded && current.conversationId == event.conversationId) {
+      emit(
+        current.copyWith(
+          conversation: current.conversation.copyWith(
+            isMuted: false,
+            mutedUntil: null,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<int> _syncPendingMessages() async {
+    if (!_isOnline) return 0;
+
+    final pending = await _offline.getPendingMessages();
+    int synced = 0;
+    for (final item in pending) {
+      try {
+        final payload = item['payload'] as Map<String, dynamic>;
+        final sent = await _chatApi.sendMessageInConversation(
+          conversationId: item['conversationId'] as String,
+          content: payload['content'] ?? '',
+          type: payload['type'] ?? 'text',
+          imageUrl: payload['imageUrl'],
+          audioUrl: payload['audioUrl'],
+          durationMs: payload['durationMs'],
+          latitude: payload['latitude']?.toDouble(),
+          longitude: payload['longitude']?.toDouble(),
+          locationName: payload['locationName'],
+        );
+        if (sent != null) {
+          synced++;
+          await _offline.removePendingMessage(item['localId'] as String);
+          await _offline.removeCachedMessage(
+            item['conversationId'] as String,
+            item['localId'] as String,
+          );
+          await _offline.cacheMessage(item['conversationId'] as String, sent);
+        }
+      } catch (_) {}
+    }
+    return synced;
   }
 }

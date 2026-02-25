@@ -1,14 +1,19 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/push_notification_service.dart';
+import '../../../../core/services/upload_api_service.dart';
+import '../../data/datasources/chat_api_service.dart';
 import '../../data/models/chat_models.dart';
 import '../bloc/chat_bloc.dart';
 import '../bloc/chat_event.dart';
 import '../bloc/chat_state.dart';
 
-/// Ecran de chat pentru o conversație
 class ChatScreen extends StatefulWidget {
   final String conversationId;
   final ChatUserModel otherUser;
@@ -24,104 +29,100 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
-  final TextEditingController _messageController = TextEditingController();
-  final ScrollController _scrollController = ScrollController();
-  final FocusNode _focusNode = FocusNode();
-  StreamSubscription? _messageSubscription;
+  final _messageController = TextEditingController();
+  final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
+  final _focusNode = FocusNode();
+  final _chatApi = ChatApiService();
+  final _audioRecorder = AudioRecorder();
+
+  StreamSubscription? _messageSub;
+  StreamSubscription? _updatedSub;
+  StreamSubscription? _deletedSub;
+  StreamSubscription? _readSub;
+  Timer? _recordTimer;
+
+  bool _searchMode = false;
+  bool _isRecording = false;
+  int _recordSeconds = 0;
+  DateTime? _recordStart;
 
   @override
   void initState() {
     super.initState();
-    // Setează conversația activă pentru a nu primi notificări
     PushNotificationService().setActiveConversation(widget.conversationId);
-    
     context.read<ChatBloc>().add(LoadMessages(widget.conversationId));
     _scrollController.addListener(_onScroll);
-    
-    // Ascultă mesajele noi în timp real
-    _listenToNewMessages();
-  }
-  
-  void _listenToNewMessages() {
-    _messageSubscription = PushNotificationService().messageStream.listen((data) {
-      final conversationId = data['conversationId'] as String?;
-      
-      print('💬 [ChatScreen] Received message for conversation: $conversationId (current: ${widget.conversationId})');
-      
-      // Verifică dacă mesajul e pentru această conversație
-      if (conversationId == widget.conversationId) {
-        print('💬 [ChatScreen] Message data: $data');
-        
-        // Crează MessageModel din datele primite
-        final message = MessageModel(
-          id: data['id'] ?? DateTime.now().toIso8601String(),
-          content: data['content'] ?? '',
-          type: _parseMessageType(data['type']),
-          senderId: data['senderId'] ?? '',
-          senderName: data['senderName'] ?? '',
-          senderAvatar: data['senderAvatar'],
-          isOwn: data['isOwn'] ?? false,
-          isRead: data['isRead'] ?? false,
-          imageUrl: data['imageUrl'],
-          latitude: data['latitude']?.toDouble(),
-          longitude: data['longitude']?.toDouble(),
-          locationName: data['locationName'],
-          createdAt: data['createdAt'] != null 
-              ? DateTime.parse(data['createdAt']) 
-              : DateTime.now(),
-        );
-        
-        print('💬 [ChatScreen] Adding message: ${message.content} (isOwn: ${message.isOwn})');
-        
-        // Adaugă mesajul în chat
-        if (mounted) {
-          context.read<ChatBloc>().add(NewMessageReceived(
-            message: message,
-            conversationId: widget.conversationId,
-          ));
-          
-          // Scroll la ultimul mesaj
-          _scrollToBottom();
-        }
-      }
-    });
-  }
-  
-  MessageType _parseMessageType(String? type) {
-    switch (type) {
-      case 'image':
-        return MessageType.image;
-      case 'location':
-        return MessageType.location;
-      default:
-        return MessageType.text;
-    }
-  }
-  
-  void _scrollToBottom() {
-    if (_scrollController.hasClients) {
-      Future.delayed(const Duration(milliseconds: 100), () {
-        if (_scrollController.hasClients) {
-          _scrollController.animateTo(
-            _scrollController.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOut,
-          );
-        }
-      });
-    }
+    _bindRealtime();
   }
 
   @override
   void dispose() {
-    // Resetează conversația activă când ieșim din chat
     PushNotificationService().setActiveConversation(null);
-    
-    _messageSubscription?.cancel();
+    _messageSub?.cancel();
+    _updatedSub?.cancel();
+    _deletedSub?.cancel();
+    _readSub?.cancel();
+    _recordTimer?.cancel();
+    _audioRecorder.dispose();
     _messageController.dispose();
+    _searchController.dispose();
     _scrollController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _bindRealtime() {
+    final push = PushNotificationService();
+
+    _messageSub = push.messageStream.listen((data) {
+      if (data['conversationId'] != widget.conversationId || !mounted) return;
+      context.read<ChatBloc>().add(
+            NewMessageReceived(
+              message: MessageModel.fromJson(data),
+              conversationId: widget.conversationId,
+            ),
+          );
+      _scrollToBottom();
+    });
+
+    _updatedSub = push.messageUpdatedStream.listen((data) {
+      if (data['conversationId'] != widget.conversationId || !mounted) return;
+      final messageJson = data['message'];
+      if (messageJson is! Map<String, dynamic>) return;
+      context.read<ChatBloc>().add(
+            MessageUpdatedReceived(
+              message: MessageModel.fromJson(messageJson),
+              conversationId: widget.conversationId,
+            ),
+          );
+    });
+
+    _deletedSub = push.messageDeletedStream.listen((data) {
+      if (data['conversationId'] != widget.conversationId || !mounted) return;
+      final messageId = data['messageId'] as String?;
+      if (messageId == null) return;
+      context.read<ChatBloc>().add(
+            MessageDeletedReceived(
+              messageId: messageId,
+              conversationId: widget.conversationId,
+            ),
+          );
+    });
+
+    _readSub = push.messageReadStream.listen((data) {
+      if (data['conversationId'] != widget.conversationId || !mounted) return;
+      final readerId = data['readerId'] as String?;
+      final readAt = DateTime.tryParse((data['readAt'] ?? '').toString());
+      if (readerId == null || readAt == null) return;
+      context.read<ChatBloc>().add(
+            MessageReadReceiptReceived(
+              conversationId: widget.conversationId,
+              readerId: readerId,
+              readAt: readAt,
+            ),
+          );
+    });
   }
 
   void _onScroll() {
@@ -131,19 +132,225 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  void _sendMessage() {
+  void _scrollToBottom() {
+    if (!_scrollController.hasClients) return;
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (!_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  void _sendText() {
     final content = _messageController.text.trim();
     if (content.isEmpty) return;
-
-    context.read<ChatBloc>().add(SendMessage(
-          conversationId: widget.conversationId,
-          content: content,
-        ));
-
+    context.read<ChatBloc>().add(
+          SendMessage(conversationId: widget.conversationId, content: content),
+        );
     _messageController.clear();
     _scrollToBottom();
   }
 
+  Future<void> _toggleRecord() async {
+    if (_isRecording) {
+      await _stopRecord();
+    } else {
+      await _startRecord();
+    }
+  }
+
+  Future<void> _startRecord() async {
+    if (!await _audioRecorder.hasPermission()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Microphone permission required')),
+      );
+      return;
+    }
+
+    final dir = await getTemporaryDirectory();
+    final path = '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    await _audioRecorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+
+    setState(() {
+      _isRecording = true;
+      _recordSeconds = 0;
+      _recordStart = DateTime.now();
+    });
+    _recordTimer?.cancel();
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _recordSeconds++);
+    });
+  }
+
+  Future<void> _stopRecord() async {
+    final path = await _audioRecorder.stop();
+    _recordTimer?.cancel();
+    setState(() => _isRecording = false);
+    if (path == null) return;
+
+    final durationMs = _recordStart == null
+        ? 0
+        : DateTime.now().difference(_recordStart!).inMilliseconds;
+    if (durationMs < 500) return;
+
+    final audioUrl = await uploadApiService.uploadImage(
+      File(path),
+      folder: 'chat_audio',
+    );
+    if (audioUrl == null || !mounted) return;
+
+    context.read<ChatBloc>().add(
+          SendMessage(
+            conversationId: widget.conversationId,
+            content: 'Voice message',
+            type: MessageType.voice,
+            audioUrl: audioUrl,
+            durationMs: durationMs,
+          ),
+        );
+    _scrollToBottom();
+  }
+
+  Future<void> _handleLongPress(MessageModel message) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (message.isOwn && message.type == MessageType.text)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit'),
+                onTap: () => Navigator.pop(context, 'edit'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.forward_outlined),
+              title: const Text('Forward'),
+              onTap: () => Navigator.pop(context, 'forward'),
+            ),
+            if (message.isOwn)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text('Delete', style: TextStyle(color: Colors.red)),
+                onTap: () => Navigator.pop(context, 'delete'),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (action == 'edit') {
+      _editMessage(message);
+    } else if (action == 'forward') {
+      _forwardMessage(message);
+    } else if (action == 'delete') {
+      _deleteMessage(message.id);
+    }
+  }
+
+  Future<void> _editMessage(MessageModel message) async {
+    final controller = TextEditingController(text: message.content);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Edit message'),
+        content: TextField(controller: controller, maxLines: 4),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (value == null || value.isEmpty || !mounted) return;
+    context.read<ChatBloc>().add(
+          EditMessage(
+            messageId: message.id,
+            conversationId: widget.conversationId,
+            content: value,
+          ),
+        );
+  }
+
+  Future<void> _forwardMessage(MessageModel message) async {
+    final conversations = await _chatApi.getConversations();
+    if (!mounted) return;
+    final target = await showDialog<ConversationModel>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Forward to'),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: 320,
+          child: ListView.builder(
+            itemCount: conversations.length,
+            itemBuilder: (context, index) {
+              final c = conversations[index];
+              return ListTile(
+                title: Text(c.displayName),
+                subtitle: Text(
+                  c.lastMessagePreview ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () => Navigator.pop(context, c),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    if (target == null || !mounted) return;
+    context.read<ChatBloc>().add(
+          ForwardMessage(
+            messageId: message.id,
+            sourceConversationId: widget.conversationId,
+            targetConversationId: target.id,
+          ),
+        );
+  }
+
+  Future<void> _deleteMessage(String messageId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete message'),
+        content: const Text('Are you sure?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      context.read<ChatBloc>().add(
+            DeleteMessage(
+              messageId: messageId,
+              conversationId: widget.conversationId,
+            ),
+          );
+    }
+  }
+
+  Future<void> _openAudio(String? url) async {
+    if (url == null) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -152,60 +359,67 @@ class _ChatScreenState extends State<ChatScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        titleSpacing: 0,
-        title: Row(
-          children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundImage: widget.otherUser.avatar != null
-                  ? NetworkImage(widget.otherUser.avatar!)
-                  : null,
-              child: widget.otherUser.avatar == null
-                  ? Text(widget.otherUser.username[0].toUpperCase())
-                  : null,
-            ),
-            const SizedBox(width: 12),
-            Text(
-              widget.otherUser.username,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+        title: _searchMode
+            ? TextField(
+                controller: _searchController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Search messages...',
+                  border: InputBorder.none,
+                ),
+                onChanged: (value) {
+                  context.read<ChatBloc>().add(
+                        SearchMessages(
+                          conversationId: widget.conversationId,
+                          query: value,
+                        ),
+                      );
+                },
+              )
+            : BlocBuilder<ChatBloc, ChatState>(
+                builder: (context, state) {
+                  final title = state is MessagesLoaded
+                      ? state.conversation.displayName
+                      : widget.otherUser.username;
+                  return Text(title);
+                },
               ),
-            ),
-          ],
-        ),
         actions: [
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert),
-            onSelected: (value) {
-              if (value == 'profile') {
-                // Navigate to profile
-              } else if (value == 'delete') {
-                _confirmDeleteConversation();
+          IconButton(
+            icon: Icon(_searchMode ? Icons.close : Icons.search),
+            onPressed: () {
+              setState(() => _searchMode = !_searchMode);
+              if (!_searchMode) {
+                _searchController.clear();
+                context
+                    .read<ChatBloc>()
+                    .add(ClearMessageSearch(widget.conversationId));
               }
             },
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'profile',
-                child: Row(
-                  children: [
-                    Icon(Icons.person_outline, size: 20),
-                    SizedBox(width: 12),
-                    Text('View Profile'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'delete',
-                child: Row(
-                  children: [
-                    Icon(Icons.delete_outline, size: 20, color: Colors.red),
-                    SizedBox(width: 12),
-                    Text('Delete Chat', style: TextStyle(color: Colors.red)),
-                  ],
-                ),
-              ),
-            ],
+          ),
+          BlocBuilder<ChatBloc, ChatState>(
+            builder: (context, state) {
+              final muted = state is MessagesLoaded ? state.conversation.isMuted : false;
+              return PopupMenuButton<String>(
+                onSelected: (value) {
+                  if (value == 'mute') {
+                    context.read<ChatBloc>().add(MuteConversation(widget.conversationId));
+                  } else if (value == 'unmute') {
+                    context.read<ChatBloc>().add(UnmuteConversation(widget.conversationId));
+                  } else if (value == 'delete') {
+                    context.read<ChatBloc>().add(DeleteConversation(widget.conversationId));
+                    Navigator.pop(context);
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: muted ? 'unmute' : 'mute',
+                    child: Text(muted ? 'Unmute chat' : 'Mute chat'),
+                  ),
+                  const PopupMenuItem(value: 'delete', child: Text('Delete chat')),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -214,447 +428,195 @@ class _ChatScreenState extends State<ChatScreen> {
           if (state is MessagesLoading) {
             return const Center(child: CircularProgressIndicator());
           }
-
           if (state is MessagesError) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.error_outline, size: 64, color: Colors.grey.shade400),
-                  const SizedBox(height: 16),
-                  Text(state.message),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    onPressed: () => context
-                        .read<ChatBloc>()
-                        .add(LoadMessages(widget.conversationId)),
-                    child: const Text('Retry'),
-                  ),
-                ],
-              ),
-            );
+            return Center(child: Text(state.message));
           }
+          if (state is! MessagesLoaded) return const SizedBox();
 
-          if (state is MessagesLoaded) {
-            return Column(
-              children: [
-                // Messages list
-                Expanded(
-                  child: state.messages.isEmpty
-                      ? _buildEmptyState()
-                      : ListView.builder(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.all(16),
-                          itemCount: state.messages.length,
-                          itemBuilder: (context, index) {
-                            final message = state.messages[index];
-                            final previousMessage =
-                                index > 0 ? state.messages[index - 1] : null;
-                            final showDate = _shouldShowDate(
-                              message,
-                              previousMessage,
-                            );
-
-                            return Column(
-                              children: [
-                                if (showDate)
-                                  _DateSeparator(date: message.createdAt),
-                                _MessageBubble(
-                                  message: message,
-                                  onDelete: () => _deleteMessage(message.id),
+          final messages = state.isSearching ? state.searchResults : state.messages;
+          return Column(
+            children: [
+              Expanded(
+                child: messages.isEmpty
+                    ? const Center(child: Text('No messages'))
+                    : ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.all(16),
+                        itemCount: messages.length,
+                        itemBuilder: (context, index) {
+                          final m = messages[index];
+                          final isOwn = m.isOwn;
+                          return GestureDetector(
+                            onLongPress: () => _handleLongPress(m),
+                            child: Align(
+                              alignment:
+                                  isOwn ? Alignment.centerRight : Alignment.centerLeft,
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(10),
+                                constraints: const BoxConstraints(maxWidth: 280),
+                                decoration: BoxDecoration(
+                                  color: isOwn ? AppColors.primary : Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                              ],
-                            );
-                          },
-                        ),
-                ),
-
-                // Input area
-                _MessageInput(
-                  controller: _messageController,
-                  focusNode: _focusNode,
-                  onSend: _sendMessage,
-                  isSending: state.isSending,
-                ),
-              ],
-            );
-          }
-
-          return const SizedBox();
-        },
-      ),
-    );
-  }
-
-  bool _shouldShowDate(MessageModel current, MessageModel? previous) {
-    if (previous == null) return true;
-
-    final currentDate = DateTime(
-      current.createdAt.year,
-      current.createdAt.month,
-      current.createdAt.day,
-    );
-    final previousDate = DateTime(
-      previous.createdAt.year,
-      previous.createdAt.month,
-      previous.createdAt.day,
-    );
-
-    return currentDate.isAfter(previousDate);
-  }
-
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.chat_bubble_outline, size: 64, color: Colors.grey.shade300),
-          const SizedBox(height: 16),
-          Text(
-            'Start the conversation!',
-            style: TextStyle(
-              color: Colors.grey.shade600,
-              fontSize: 16,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Say hi to ${widget.otherUser.username}',
-            style: TextStyle(
-              color: Colors.grey.shade400,
-              fontSize: 14,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _deleteMessage(String messageId) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Message'),
-        content: const Text('Are you sure you want to delete this message?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true) {
-      context.read<ChatBloc>().add(DeleteMessage(
-            messageId: messageId,
-            conversationId: widget.conversationId,
-          ));
-    }
-  }
-
-  void _confirmDeleteConversation() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Conversation'),
-        content: const Text(
-          'Are you sure you want to delete this entire conversation? This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true) {
-      context.read<ChatBloc>().add(DeleteConversation(widget.conversationId));
-      Navigator.pop(context);
-    }
-  }
-}
-
-/// Separator pentru date între mesaje
-class _DateSeparator extends StatelessWidget {
-  final DateTime date;
-
-  const _DateSeparator({required this.date});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: Row(
-        children: [
-          Expanded(child: Divider(color: Colors.grey.shade300)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              _formatDate(date),
-              style: TextStyle(
-                color: Colors.grey.shade500,
-                fontSize: 12,
-              ),
-            ),
-          ),
-          Expanded(child: Divider(color: Colors.grey.shade300)),
-        ],
-      ),
-    );
-  }
-
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
-    final messageDate = DateTime(date.year, date.month, date.day);
-
-    if (messageDate == today) {
-      return 'Today';
-    } else if (messageDate == yesterday) {
-      return 'Yesterday';
-    } else {
-      return '${date.day}/${date.month}/${date.year}';
-    }
-  }
-}
-
-/// Bubble pentru un mesaj
-class _MessageBubble extends StatelessWidget {
-  final MessageModel message;
-  final VoidCallback onDelete;
-
-  const _MessageBubble({
-    required this.message,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isOwn = message.isOwn;
-
-    return GestureDetector(
-      onLongPress: isOwn ? onDelete : null,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          mainAxisAlignment:
-              isOwn ? MainAxisAlignment.end : MainAxisAlignment.start,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (!isOwn) ...[
-              CircleAvatar(
-                radius: 14,
-                backgroundImage: message.senderAvatar.isNotEmpty
-                    ? NetworkImage(message.senderAvatar)
-                    : null,
-                child: message.senderAvatar.isEmpty
-                    ? Text(message.senderName[0], style: const TextStyle(fontSize: 10))
-                    : null,
-              ),
-              const SizedBox(width: 8),
-            ],
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: isOwn ? AppColors.primary : Colors.white,
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(18),
-                    topRight: const Radius.circular(18),
-                    bottomLeft: Radius.circular(isOwn ? 18 : 4),
-                    bottomRight: Radius.circular(isOwn ? 4 : 18),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 5,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment:
-                      isOwn ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                  children: [
-                    // Content based on type
-                    if (message.type == MessageType.image && message.imageUrl != null)
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.network(
-                          message.imageUrl!,
-                          width: 200,
-                          fit: BoxFit.cover,
-                        ),
-                      )
-                    else if (message.type == MessageType.location)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.location_on,
-                            size: 16,
-                            color: isOwn ? Colors.white70 : Colors.grey,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            message.locationName ?? 'Location',
-                            style: TextStyle(
-                              color: isOwn ? Colors.white : Colors.black87,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (m.forwardedFrom != null)
+                                      Text(
+                                        'Forwarded from ${m.forwardedFrom!.senderName}',
+                                        style: TextStyle(
+                                          color: isOwn ? Colors.white70 : Colors.grey,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    if (m.type == MessageType.voice)
+                                      InkWell(
+                                        onTap: () => _openAudio(m.audioUrl),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.play_circle_fill,
+                                              color: isOwn
+                                                  ? Colors.white
+                                                  : AppColors.primary,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              'Voice ${(m.durationMs ?? 0) ~/ 1000}s',
+                                              style: TextStyle(
+                                                color: isOwn
+                                                    ? Colors.white
+                                                    : Colors.black87,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      )
+                                    else
+                                      Text(
+                                        m.content,
+                                        style: TextStyle(
+                                          color: isOwn ? Colors.white : Colors.black87,
+                                        ),
+                                      ),
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}',
+                                          style: TextStyle(
+                                            color: isOwn ? Colors.white70 : Colors.grey,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                        if (m.editedAt != null) ...[
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'edited',
+                                            style: TextStyle(
+                                              color: isOwn ? Colors.white70 : Colors.grey,
+                                              fontSize: 10,
+                                            ),
+                                          ),
+                                        ],
+                                        if (isOwn) ...[
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            m.isRead ? Icons.done_all : Icons.done,
+                                            size: 14,
+                                            color: m.isRead
+                                                ? Colors.blue.shade200
+                                                : Colors.white70,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    if (isOwn && m.seenBy.isNotEmpty)
+                                      Text(
+                                        'Seen by ${m.seenBy.first.username}',
+                                        style: TextStyle(
+                                          color: isOwn ? Colors.white70 : Colors.grey,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
-                      )
-                    else
-                      Text(
-                        message.content,
-                        style: TextStyle(
-                          color: isOwn ? Colors.white : Colors.black87,
-                          fontSize: 15,
-                        ),
+                          );
+                        },
                       ),
-
-                    const SizedBox(height: 4),
-
-                    // Time and read status
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _formatTime(message.createdAt),
-                          style: TextStyle(
-                            color: isOwn ? Colors.white60 : Colors.grey,
-                            fontSize: 11,
-                          ),
-                        ),
-                        if (isOwn) ...[
-                          const SizedBox(width: 4),
-                          Icon(
-                            message.isRead ? Icons.done_all : Icons.done,
-                            size: 14,
-                            color: message.isRead ? Colors.blue.shade200 : Colors.white60,
-                          ),
-                        ],
-                      ],
+              ),
+              Container(
+                padding: EdgeInsets.only(
+                  left: 16,
+                  right: 8,
+                  top: 8,
+                  bottom: MediaQuery.of(context).padding.bottom + 8,
+                ),
+                color: Colors.white,
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: Icon(
+                        _isRecording ? Icons.stop_circle_outlined : Icons.mic_none_outlined,
+                        color: _isRecording ? Colors.red : Colors.grey.shade700,
+                      ),
+                      onPressed: _toggleRecord,
+                    ),
+                    Expanded(
+                      child: _isRecording
+                          ? Text('Recording... ${_recordSeconds}s')
+                          : TextField(
+                              controller: _messageController,
+                              focusNode: _focusNode,
+                              decoration: InputDecoration(
+                                hintText: 'Type a message...',
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                  borderSide: BorderSide.none,
+                                ),
+                                filled: true,
+                                fillColor: Colors.grey.shade100,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
+                                ),
+                              ),
+                              maxLines: 4,
+                              minLines: 1,
+                              onSubmitted: (_) => _sendText(),
+                            ),
+                    ),
+                    BlocBuilder<ChatBloc, ChatState>(
+                      builder: (context, state) {
+                        final sending = state is MessagesLoaded && state.isSending;
+                        if (sending) {
+                          return const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          );
+                        }
+                        return IconButton(
+                          icon: const Icon(Icons.send),
+                          color: AppColors.primary,
+                          onPressed: _isRecording ? null : _sendText,
+                        );
+                      },
                     ),
                   ],
                 ),
               ),
-            ),
-            if (isOwn) const SizedBox(width: 8),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _formatTime(DateTime time) {
-    return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
-  }
-}
-
-/// Input pentru mesaje
-class _MessageInput extends StatelessWidget {
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final VoidCallback onSend;
-  final bool isSending;
-
-  const _MessageInput({
-    required this.controller,
-    required this.focusNode,
-    required this.onSend,
-    required this.isSending,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 8,
-        top: 8,
-        bottom: MediaQuery.of(context).padding.bottom + 8,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          // Attachment button
-          IconButton(
-            icon: Icon(Icons.add_circle_outline, color: Colors.grey.shade600),
-            onPressed: () {
-              // Show attachment options (image, location)
-            },
-          ),
-
-          // Text input
-          Expanded(
-            child: TextField(
-              controller: controller,
-              focusNode: focusNode,
-              decoration: InputDecoration(
-                hintText: 'Type a message...',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide.none,
-                ),
-                filled: true,
-                fillColor: Colors.grey.shade100,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-              ),
-              maxLines: 4,
-              minLines: 1,
-              textCapitalization: TextCapitalization.sentences,
-              onSubmitted: (_) => onSend(),
-            ),
-          ),
-
-          const SizedBox(width: 8),
-
-          // Send button
-          isSending
-              ? const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                )
-              : IconButton(
-                  icon: const Icon(Icons.send),
-                  color: AppColors.primary,
-                  onPressed: onSend,
-                ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

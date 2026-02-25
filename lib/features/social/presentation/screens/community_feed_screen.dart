@@ -21,11 +21,13 @@ class CommunityFeedScreen extends StatefulWidget {
 
 class _CommunityFeedScreenState extends State<CommunityFeedScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _scrollController.addListener(_onScroll);
     
     // Când schimbăm tab-ul, schimbăm evenimentul în BLoC
     _tabController.addListener(() {
@@ -42,7 +44,16 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> with SingleTi
   @override
   void dispose() {
     _tabController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final threshold = _scrollController.position.maxScrollExtent - 200;
+    if (_scrollController.position.pixels >= threshold) {
+      context.read<SocialBloc>().add(LoadMoreFeed());
+    }
   }
 
   @override
@@ -142,9 +153,16 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> with SingleTi
               return const Center(child: Text("No posts yet."));
             }
             return ListView.builder(
+              controller: _scrollController,
               padding: const EdgeInsets.only(top: 10),
-              itemCount: state.posts.length,
+              itemCount: state.posts.length + (state.isLoadingMore ? 1 : 0),
               itemBuilder: (context, index) {
+                if (index >= state.posts.length) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
                 return FeedPostCard(post: state.posts[index]);
               },
             );

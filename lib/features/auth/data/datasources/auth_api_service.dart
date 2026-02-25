@@ -271,6 +271,119 @@ class AuthApiService {
     return await SecureStorageService.isLoggedIn();
   }
 
+  // ===== PASSWORD MANAGEMENT =====
+  
+  /// Trimite email de resetare parolă
+  Future<void> forgotPassword(String email) async {
+    try {
+      final response = await _api.post('/auth/forgot-password', data: {
+        'email': email,
+      });
+      
+      if (response.statusCode != 200) {
+        throw Exception('Failed to send reset email');
+      }
+    } catch (e) {
+      print('❌ [Auth] ForgotPassword error: $e');
+      rethrow;
+    }
+  }
+  
+  /// Resetează parola cu token primit pe email
+  Future<void> resetPassword({required String token, required String newPassword}) async {
+    try {
+      final response = await _api.post('/auth/reset-password', data: {
+        'token': token,
+        'password': newPassword,
+      });
+      
+      if (response.statusCode != 200) {
+        throw Exception('Failed to reset password');
+      }
+    } catch (e) {
+      print('❌ [Auth] ResetPassword error: $e');
+      rethrow;
+    }
+  }
+  
+  /// Schimbă parola (utilizator logat)
+  Future<void> changePassword({
+    required String currentPassword, 
+    required String newPassword
+  }) async {
+    try {
+      final response = await _api.post('/auth/change-password', data: {
+        'currentPassword': currentPassword,
+        'newPassword': newPassword,
+      });
+      
+      if (response.statusCode != 200) {
+        throw Exception('Failed to change password');
+      }
+    } catch (e) {
+      print('❌ [Auth] ChangePassword error: $e');
+      rethrow;
+    }
+  }
+
+  // ===== EMAIL VERIFICATION =====
+  
+  /// Retrimite email de verificare
+  Future<void> resendVerificationEmail() async {
+    try {
+      final response = await _api.post('/auth/resend-verification');
+      
+      if (response.statusCode != 200 && response.statusCode != 201) {
+        throw Exception('Failed to resend verification email');
+      }
+    } catch (e) {
+      print('❌ [Auth] ResendVerification error: $e');
+      rethrow;
+    }
+  }
+
+  // ===== USERNAME VALIDATION =====
+  
+  /// Verifică dacă username-ul e disponibil
+  Future<bool> checkUsernameAvailability(String username) async {
+    try {
+      final response = await _api.get('/auth/check-username', queryParameters: {
+        'username': username,
+      });
+      
+      if (response.statusCode == 200) {
+        return response.data['available'] == true;
+      }
+      return false;
+    } catch (e) {
+      print('❌ [Auth] CheckUsername error: $e');
+      return false;
+    }
+  }
+
+  // ===== ACCOUNT MANAGEMENT =====
+  
+  /// Șterge contul utilizatorului (GDPR)
+  Future<void> deleteAccount(String password) async {
+    try {
+      final response = await _api.delete('/users/me', data: {
+        'password': password,
+      });
+      
+      if (response.statusCode == 200) {
+        // Ștergem datele locale după ștergerea contului
+        await SecureStorageService.clearAll();
+        _currentUser = AuthUser.empty;
+        _authStateController.add(AuthUser.empty);
+      } else {
+        throw Exception('Failed to delete account');
+      }
+    } catch (e) {
+      print('❌ [Auth] DeleteAccount error: $e');
+      rethrow;
+    }
+  }
+
   /// Dispose (curăță resursele)
   void dispose() {
     _authStateController.close();

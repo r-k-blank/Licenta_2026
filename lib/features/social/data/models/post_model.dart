@@ -49,6 +49,8 @@ class PostModel {
   final String country;
   final String type;
   final bool isPrivate;
+  final bool isSaved;
+  final List<String> hashtags;
 
   PostModel({
     required this.id,
@@ -65,6 +67,8 @@ class PostModel {
     this.country = 'Unknown',
     this.type = 'single',
     this.isPrivate = false,
+    this.isSaved = false,
+    this.hashtags = const [],
   });
 
   /// Factory pentru parsing din JSON (backend NestJS)
@@ -107,6 +111,8 @@ class PostModel {
       country: data['country'] ?? 'Unknown',
       type: data['type'] ?? 'single',
       isPrivate: data['isPrivate'] ?? false,
+      isSaved: data['isSaved'] ?? false,
+      hashtags: List<String>.from(data['hashtags'] ?? const []),
     );
   }
 
@@ -127,6 +133,8 @@ class PostModel {
       'country': country,
       'type': type,
       'isPrivate': isPrivate,
+      'isSaved': isSaved,
+      'hashtags': hashtags,
     };
   }
 }

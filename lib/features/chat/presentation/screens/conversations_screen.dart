@@ -7,6 +7,7 @@ import '../bloc/chat_bloc.dart';
 import '../bloc/chat_event.dart';
 import '../bloc/chat_state.dart';
 import 'chat_screen.dart';
+import 'create_group_screen.dart';
 import 'search_users_screen.dart';
 
 /// Ecran pentru lista de conversații
@@ -46,6 +47,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
             IconButton(
               icon: const Icon(Icons.edit_note),
               onPressed: () => _showNewMessageDialog(context),
+            ),
+            IconButton(
+              icon: const Icon(Icons.group_add_outlined),
+              onPressed: () => _showCreateGroupDialog(context),
             ),
           ],
         ),
@@ -206,6 +211,16 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       _chatBloc.add(LoadConversations());
     }
   }
+
+  void _showCreateGroupDialog(BuildContext context) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const CreateGroupScreen()),
+    );
+    if (mounted) {
+      _chatBloc.add(LoadConversations());
+    }
+  }
 }
 
 /// Widget pentru un element în lista de conversații
@@ -244,30 +259,50 @@ class _ConversationTile extends StatelessWidget {
           children: [
             CircleAvatar(
               radius: 28,
-              backgroundImage: conversation.otherUser.avatar != null
-                  ? NetworkImage(conversation.otherUser.avatar!)
+              backgroundImage: conversation.displayAvatar != null
+                  ? NetworkImage(conversation.displayAvatar!)
                   : null,
-              child: conversation.otherUser.avatar == null
+              child: conversation.displayAvatar == null
                   ? Text(
-                      conversation.otherUser.username[0].toUpperCase(),
+                      conversation.displayName.isNotEmpty
+                          ? conversation.displayName[0].toUpperCase()
+                          : '?',
                       style: const TextStyle(fontSize: 18),
                     )
                   : null,
             ),
-            // Online indicator could go here
+            if (conversation.isGroup)
+              const Positioned(
+                right: -2,
+                bottom: -2,
+                child: CircleAvatar(
+                  radius: 9,
+                  backgroundColor: Colors.white,
+                  child: Icon(Icons.groups, size: 13, color: AppColors.primary),
+                ),
+              ),
           ],
         ),
         title: Row(
           children: [
             Expanded(
               child: Text(
-                conversation.otherUser.username,
+                conversation.displayName,
                 style: TextStyle(
                   fontWeight: hasUnread ? FontWeight.bold : FontWeight.w500,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (conversation.isMuted)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Icon(
+                  Icons.notifications_off,
+                  color: Colors.grey.shade500,
+                  size: 16,
+                ),
+              ),
             Text(
               _formatTime(conversation.lastMessageAt),
               style: TextStyle(

@@ -10,34 +10,66 @@ class PostApiService {
   final UploadApiService _uploadService = UploadApiService();
 
   // ===== GET COMMUNITY FEED =====
-  Future<List<PostModel>> getCommunityFeed() async {
+  Future<PostPageResult> getCommunityFeed({String? cursor, int limit = 20}) async {
     try {
-      final response = await _api.get('/posts/feed');
+      final response = await _api.get('/posts/feed', queryParameters: {
+        if (cursor != null) 'cursor': cursor,
+        'limit': limit.toString(),
+      });
       
       if (response.statusCode == 200) {
-        final List<dynamic> data = response.data;
-        return data.map((json) => _parsePost(json)).toList();
+        final data = response.data;
+        if (data is List) {
+          return PostPageResult(
+            items: data.map((json) => _parsePost(json)).toList(),
+            hasMore: false,
+            nextCursor: null,
+          );
+        }
+
+        final List<dynamic> items = (data['items'] as List<dynamic>? ?? []);
+        return PostPageResult(
+          items: items.map((json) => _parsePost(json)).toList(),
+          hasMore: data['hasMore'] ?? false,
+          nextCursor: data['nextCursor'],
+        );
       }
-      return [];
+      return const PostPageResult(items: [], hasMore: false, nextCursor: null);
     } catch (e) {
       print('❌ [PostAPI] getCommunityFeed error: $e');
-      return [];
+      return const PostPageResult(items: [], hasMore: false, nextCursor: null);
     }
   }
 
   // ===== GET TRENDING FEED =====
-  Future<List<PostModel>> getTrendingFeed() async {
+  Future<PostPageResult> getTrendingFeed({String? cursor, int limit = 20}) async {
     try {
-      final response = await _api.get('/posts/trending');
+      final response = await _api.get('/posts/trending', queryParameters: {
+        if (cursor != null) 'cursor': cursor,
+        'limit': limit.toString(),
+      });
       
       if (response.statusCode == 200) {
-        final List<dynamic> data = response.data;
-        return data.map((json) => _parsePost(json)).toList();
+        final data = response.data;
+        if (data is List) {
+          return PostPageResult(
+            items: data.map((json) => _parsePost(json)).toList(),
+            hasMore: false,
+            nextCursor: null,
+          );
+        }
+
+        final List<dynamic> items = (data['items'] as List<dynamic>? ?? []);
+        return PostPageResult(
+          items: items.map((json) => _parsePost(json)).toList(),
+          hasMore: data['hasMore'] ?? false,
+          nextCursor: data['nextCursor'],
+        );
       }
-      return [];
+      return const PostPageResult(items: [], hasMore: false, nextCursor: null);
     } catch (e) {
       print('❌ [PostAPI] getTrendingFeed error: $e');
-      return [];
+      return const PostPageResult(items: [], hasMore: false, nextCursor: null);
     }
   }
 
@@ -69,6 +101,21 @@ class PostApiService {
       return [];
     } catch (e) {
       print('❌ [PostAPI] getMyPosts error: $e');
+      return [];
+    }
+  }
+
+  // ===== GET SAVED POSTS =====
+  Future<List<PostModel>> getSavedPosts() async {
+    try {
+      final response = await _api.get('/posts/saved');
+      if (response.statusCode == 200) {
+        final List<dynamic> data = response.data;
+        return data.map((json) => _parsePost(json)).toList();
+      }
+      return [];
+    } catch (e) {
+      print('❌ [PostAPI] getSavedPosts error: $e');
       return [];
     }
   }
@@ -199,15 +246,54 @@ class PostApiService {
     }
   }
 
+  // ===== SAVE POST =====
+  Future<bool> savePost(String postId) async {
+    try {
+      final response = await _api.post('/posts/$postId/save');
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      print('❌ [PostAPI] savePost error: $e');
+      return false;
+    }
+  }
+
+  // ===== UNSAVE POST =====
+  Future<bool> unsavePost(String postId) async {
+    try {
+      final response = await _api.delete('/posts/$postId/save');
+      return response.statusCode == 200;
+    } catch (e) {
+      print('❌ [PostAPI] unsavePost error: $e');
+      return false;
+    }
+  }
+
+  // ===== REPORT POST =====
+  Future<bool> reportPost(String postId, {required String reason, String? details}) async {
+    try {
+      final response = await _api.post('/posts/$postId/report', data: {
+        'reason': reason,
+        if (details != null && details.isNotEmpty) 'details': details,
+      });
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      print('❌ [PostAPI] reportPost error: $e');
+      return false;
+    }
+  }
+
   // ===== UPDATE POST =====
   Future<PostModel?> updatePost(String postId, {
     String? title,
     String? country,
+    List<PostItem>? items,
   }) async {
     try {
       final response = await _api.patch('/posts/$postId', data: {
         if (title != null) 'mainTitle': title,
         if (country != null) 'country': country,
+        if (items != null)
+          'items': items.map((item) => item.toMap()).toList(),
       });
 
       if (response.statusCode == 200) {
@@ -247,6 +333,8 @@ class PostApiService {
       country: json['country'] ?? 'Unknown',
       type: json['type'] ?? 'single',
       isPrivate: json['isPrivate'] ?? false,
+      isSaved: json['isSaved'] ?? false,
+      hashtags: List<String>.from(json['hashtags'] ?? const []),
     );
   }
 }
@@ -272,3 +360,15 @@ class PostItemData {
 
 /// Instanță globală
 final postApiService = PostApiService();
+
+class PostPageResult {
+  final List<PostModel> items;
+  final bool hasMore;
+  final String? nextCursor;
+
+  const PostPageResult({
+    required this.items,
+    required this.hasMore,
+    required this.nextCursor,
+  });
+}

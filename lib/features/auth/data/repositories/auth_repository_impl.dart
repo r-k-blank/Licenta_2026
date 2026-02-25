@@ -199,4 +199,89 @@ class AuthRepositoryImpl implements AuthRepository {
       _cachedUser = AuthUser.empty;
     }
   }
+
+  // ===== PASSWORD MANAGEMENT =====
+  
+  @override
+  Future<void> forgotPassword(String email) async {
+    try {
+      print("LOG: 📧 Trimit email de resetare parolă pentru $email...");
+      await _authService.forgotPassword(email);
+      print("LOG: ✅ Email de resetare trimis");
+    } catch (e) {
+      print("LOG: ❌ Eroare la forgotPassword: $e");
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> resetPassword({required String token, required String newPassword}) async {
+    try {
+      print("LOG: 🔐 Resetez parola...");
+      await _authService.resetPassword(token: token, newPassword: newPassword);
+      print("LOG: ✅ Parola resetată cu succes");
+    } catch (e) {
+      print("LOG: ❌ Eroare la resetPassword: $e");
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> changePassword({
+    required String currentPassword, 
+    required String newPassword
+  }) async {
+    try {
+      print("LOG: 🔐 Schimb parola...");
+      await _authService.changePassword(
+        currentPassword: currentPassword, 
+        newPassword: newPassword,
+      );
+      print("LOG: ✅ Parola schimbată cu succes");
+    } catch (e) {
+      print("LOG: ❌ Eroare la changePassword: $e");
+      rethrow;
+    }
+  }
+
+  // ===== EMAIL VERIFICATION =====
+  
+  @override
+  Future<void> resendVerificationEmail() async {
+    try {
+      print("LOG: 📧 Retrimit email de verificare...");
+      await _authService.resendVerificationEmail();
+      print("LOG: ✅ Email de verificare retrimis");
+    } catch (e) {
+      print("LOG: ❌ Eroare la resendVerificationEmail: $e");
+      rethrow;
+    }
+  }
+
+  // ===== USERNAME VALIDATION =====
+  
+  @override
+  Future<bool> checkUsernameAvailability(String username) async {
+    try {
+      return await _authService.checkUsernameAvailability(username);
+    } catch (e) {
+      print("LOG: ❌ Eroare la checkUsernameAvailability: $e");
+      return false;
+    }
+  }
+
+  // ===== ACCOUNT MANAGEMENT (GDPR) =====
+  
+  @override
+  Future<void> deleteAccount(String password) async {
+    try {
+      print("LOG: 🗑️ Șterg contul...");
+      await _authService.deleteAccount(password);
+      _cachedUser = AuthUser.empty;
+      print("LOG: ✅ Cont șters cu succes");
+    } catch (e) {
+      print("LOG: ❌ Eroare la deleteAccount: $e");
+      rethrow;
+    }
+  }
 }

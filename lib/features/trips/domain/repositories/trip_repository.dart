@@ -17,5 +17,7 @@ abstract class TripRepository {
   Future<void> deleteActivity(String tripId, String activityId);
   
   Future<void> addToWishlist(Activity activity);
+  Future<void> removeFromWishlist(String title);
+  Future<bool> isInWishlist(String title);
   Stream<List<Activity>> getWishlist();
 }

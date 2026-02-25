@@ -15,20 +15,36 @@ class PostRepository {
   // Cache local pentru feed
   List<PostModel> _cachedFeed = [];
   final _feedController = StreamController<List<PostModel>>.broadcast();
+  String? _latestCursor;
+  String? _trendingCursor;
+  bool _hasMoreLatest = true;
+  bool _hasMoreTrending = true;
 
   PostRepository();
 
   // ===== FEED (Stream pentru compatibilitate) =====
   Stream<List<PostModel>> getCommunityFeed() {
     // Încărcăm feed-ul inițial
-    _loadFeed();
+    _loadFeed(reset: true);
     return _feedController.stream;
   }
 
-  Future<void> _loadFeed() async {
+  Future<void> _loadFeed({bool reset = false}) async {
     try {
-      final posts = await _postApi.getCommunityFeed();
-      _cachedFeed = posts;
+      if (reset) {
+        _latestCursor = null;
+        _hasMoreLatest = true;
+      }
+      if (!_hasMoreLatest && !reset) return;
+
+      final page = await _postApi.getCommunityFeed(cursor: _latestCursor);
+      if (reset) {
+        _cachedFeed = page.items;
+      } else {
+        _cachedFeed = [..._cachedFeed, ...page.items];
+      }
+      _latestCursor = page.nextCursor;
+      _hasMoreLatest = page.hasMore;
       _feedController.add(_cachedFeed);
     } catch (e) {
       print('❌ [PostRepo] Error loading feed: $e');
@@ -38,13 +54,46 @@ class PostRepository {
 
   /// Reîmprospătează feed-ul (poate fi apelat manual)
   Future<void> refreshFeed() async {
-    await _loadFeed();
+    await _loadFeed(reset: true);
+  }
+
+  Future<List<PostModel>> loadMoreCommunityFeed() async {
+    if (!_hasMoreLatest) return _cachedFeed;
+    await _loadFeed(reset: false);
+    return _cachedFeed;
+  }
+
+  bool get hasMoreCommunity => _hasMoreLatest;
+
+  Future<List<PostModel>> loadInitialCommunityFeed() async {
+    await _loadFeed(reset: true);
+    return _cachedFeed;
   }
 
   // ===== TRENDING =====
-  Future<List<PostModel>> getTrendingFeed() async {
-    return await _postApi.getTrendingFeed();
+  Future<List<PostModel>> getTrendingFeed({bool reset = true}) async {
+    if (reset) {
+      _trendingCursor = null;
+      _hasMoreTrending = true;
+    }
+    if (!_hasMoreTrending && !reset) return _cachedFeed;
+
+    final page = await _postApi.getTrendingFeed(cursor: _trendingCursor);
+    if (reset) {
+      _cachedFeed = page.items;
+    } else {
+      _cachedFeed = [..._cachedFeed, ...page.items];
+    }
+    _trendingCursor = page.nextCursor;
+    _hasMoreTrending = page.hasMore;
+    return _cachedFeed;
   }
+
+  Future<List<PostModel>> loadMoreTrendingFeed() async {
+    return getTrendingFeed(reset: false);
+  }
+
+  bool get hasMoreTrending => _hasMoreTrending;
 
   // ===== CREATE POST (SINGLE) =====
   Future<void> createPost({
@@ -198,6 +247,8 @@ class PostRepository {
         country: post.country,
         type: post.type,
         isPrivate: post.isPrivate,
+        isSaved: post.isSaved,
+        hashtags: post.hashtags,
       );
       _feedController.add(_cachedFeed);
     }
@@ -214,10 +265,52 @@ class PostRepository {
 
   // ===== UPDATE =====
   Future<void> updatePost(String postId, List<PostItem> updatedItems) async {
-    // Pentru moment, backend-ul nu suportă update de items
-    // Putem actualiza doar titlul
-    await _postApi.updatePost(postId);
-    await _loadFeed(); // Reîncărcăm feed-ul
+    await _postApi.updatePost(
+      postId,
+      items: updatedItems,
+    );
+    await _loadFeed(reset: true); // Reîncărcăm feed-ul
+  }
+
+  // ===== SAVE / UNSAVE =====
+  Future<bool> toggleSavePost(String postId, bool shouldSave) async {
+    final success = shouldSave
+        ? await _postApi.savePost(postId)
+        : await _postApi.unsavePost(postId);
+    if (!success) return false;
+
+    final index = _cachedFeed.indexWhere((p) => p.id == postId);
+    if (index != -1) {
+      final post = _cachedFeed[index];
+      _cachedFeed[index] = PostModel(
+        id: post.id,
+        userId: post.userId,
+        userName: post.userName,
+        userPhoto: post.userPhoto,
+        items: post.items,
+        mainTitle: post.mainTitle,
+        likes: post.likes,
+        commentsCount: post.commentsCount,
+        likedBy: post.likedBy,
+        isLiked: post.isLiked,
+        timestamp: post.timestamp,
+        country: post.country,
+        type: post.type,
+        isPrivate: post.isPrivate,
+        isSaved: shouldSave,
+        hashtags: post.hashtags,
+      );
+      _feedController.add(_cachedFeed);
+    }
+    return true;
+  }
+
+  Future<bool> reportPost(String postId, {required String reason, String? details}) async {
+    return _postApi.reportPost(postId, reason: reason, details: details);
+  }
+
+  Future<List<PostModel>> getSavedPosts() async {
+    return _postApi.getSavedPosts();
   }
 
   // ===== GET POSTS BY LOCATION =====
