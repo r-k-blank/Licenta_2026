@@ -12,22 +12,39 @@ export class PlacesController {
     @Query('radius') radius: string,
     @Query('q') q: string,
     @Query('extended') extended: string,
+    @Query('categories') categories: string,
+    @Query('sort') sort: string,
+    @Query('includeFacets') includeFacets: string,
   ) {
-    console.log(`📡 [Backend] SEARCH: lat=${lat}, lon=${lon}, r=${radius}, q=${q}, extended=${extended}`);
+    const categoryList = (categories || '')
+      .split(',')
+      .map((c) => c.trim().toLowerCase())
+      .filter((c) => c.length > 0);
+    const sortMode = sort === 'popular' ? 'popular' : 'nearest';
+    const withFacets = includeFacets !== 'false';
+
+    console.log(
+      `📡 [Backend] SEARCH: lat=${lat}, lon=${lon}, r=${radius}, q=${q}, extended=${extended}, categories=${categoryList.join('|') || 'all'}, sort=${sortMode}, facets=${withFacets}`,
+    );
     const start = Date.now();
-    
+
     // Folosim căutarea extinsă pentru rezultate mai bune
-    const searchFn = extended === 'true' 
+    const searchFn = extended === 'true'
       ? this.placesService.searchNearbyExtended.bind(this.placesService)
       : this.placesService.searchNearby.bind(this.placesService);
-    
+
     return searchFn(
       parseFloat(lat),
       parseFloat(lon),
       parseFloat(radius || '5000'),
-      q || ''
+      q || '',
+      {
+        categories: categoryList,
+        sort: sortMode,
+        includeFacets: withFacets,
+      },
     ).then(res => {
-      console.log(`✅ [Backend] SENT: ${res.length} places in ${Date.now() - start}ms`);
+      console.log(`✅ [Backend] SENT: ${res.items.length} visible (${res.total} total) in ${Date.now() - start}ms`);
       return res;
     });
   }

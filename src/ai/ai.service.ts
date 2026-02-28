@@ -144,12 +144,12 @@ IMPORTANT:
         
         for (const cat of categories) {
           const places = await this.placesService.searchNearby(47.022, 28.835, 5000, cat.query);
-          allPlaces.push(...places.slice(0, 5)); // Top 5 din fiecare categorie
+          allPlaces.push(...places.items.slice(0, 5)); // Top 5 din fiecare categorie
         }
         
         // Adăugăm și căutare generală
         const general = await this.placesService.searchNearbyExtended(47.022, 28.835, 3000, '');
-        allPlaces.push(...general.slice(0, 10));
+        allPlaces.push(...general.items.slice(0, 10));
       } else {
         // Căutare specifică
         const specificPlaces = await this.placesService.searchByName(cleanQuery, 10);
