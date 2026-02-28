@@ -21,29 +21,82 @@ class ChatOfflineService {
 
     _db = await openDatabase(
       fullPath,
-      version: 1,
-      onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE cached_messages (
-            conversation_id TEXT NOT NULL,
-            message_id TEXT NOT NULL,
-            message_json TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            PRIMARY KEY (conversation_id, message_id)
-          )
-        ''');
-
-        await db.execute('''
-          CREATE TABLE pending_messages (
-            local_id TEXT PRIMARY KEY,
-            conversation_id TEXT NOT NULL,
-            payload_json TEXT NOT NULL,
-            created_at TEXT NOT NULL
-          )
-        ''');
+      version: 2,
+      onCreate: (db, version) async => _createTables(db),
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS cached_conversations (
+              conversation_id TEXT PRIMARY KEY,
+              conversation_json TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            )
+          ''');
+        }
       },
     );
+  }
+
+  Future<void> _createTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cached_messages (
+        conversation_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        message_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, message_id)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS pending_messages (
+        local_id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cached_conversations (
+        conversation_id TEXT PRIMARY KEY,
+        conversation_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> cacheConversations(List<ConversationModel> conversations) async {
+    await _init();
+    final batch = _db!.batch();
+    final now = DateTime.now().toIso8601String();
+    for (final conversation in conversations) {
+      batch.insert(
+        'cached_conversations',
+        {
+          'conversation_id': conversation.id,
+          'conversation_json': jsonEncode(conversation.toJson()),
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<List<ConversationModel>> getCachedConversations() async {
+    await _init();
+    final rows = await _db!.query(
+      'cached_conversations',
+      orderBy: 'updated_at DESC',
+    );
+    return rows
+        .map((row) => ConversationModel.fromJson(
+              jsonDecode(row['conversation_json'] as String)
+                  as Map<String, dynamic>,
+            ))
+        .toList();
   }
 
   Future<void> cacheMessages(

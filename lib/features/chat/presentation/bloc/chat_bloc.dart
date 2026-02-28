@@ -67,27 +67,40 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     Emitter<ChatState> emit,
   ) async {
     emit(ConversationsLoading());
-    try {
-      final conversations = await _chatApi.getConversations();
-      final unreadCount = await _chatApi.getUnreadCount();
-      emit(
-        ConversationsLoaded(
-          conversations: conversations,
-          totalUnreadCount: unreadCount,
-        ),
-      );
-    } catch (e) {
-      emit(ConversationsError(e.toString()));
+    if (_isOnline) {
+      try {
+        final conversations = await _chatApi.getConversations();
+        final unreadCount = await _chatApi.getUnreadCount();
+        await _offline.cacheConversations(conversations);
+        emit(
+          ConversationsLoaded(
+            conversations: conversations,
+            totalUnreadCount: unreadCount,
+          ),
+        );
+        return;
+      } catch (_) {}
     }
+
+    final cached = await _offline.getCachedConversations();
+    emit(ConversationsLoaded(conversations: cached, totalUnreadCount: 0));
   }
 
   Future<void> _onRefreshConversations(
     RefreshConversations event,
     Emitter<ChatState> emit,
   ) async {
+    if (!_isOnline) return;
     try {
       final conversations = await _chatApi.getConversations();
       final unreadCount = await _chatApi.getUnreadCount();
+      await _offline.cacheConversations(conversations);
+
+      final current = state;
+      if (current is MessagesLoaded) {
+        return;
+      }
+
       emit(
         ConversationsLoaded(
           conversations: conversations,
@@ -153,7 +166,9 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
       _messagesCache[event.conversationId] = messagesResponse.messages;
       _currentPages[event.conversationId] = 1;
 
-      final conversations = await _chatApi.getConversations();
+      final conversations = _isOnline
+          ? await _chatApi.getConversations()
+          : await _offline.getCachedConversations();
       final conversation = conversations.firstWhere(
         (c) => c.id == event.conversationId,
         orElse: () => ConversationModel(
@@ -179,39 +194,37 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
       }
     } catch (_) {
       final cached = await _offline.getCachedMessages(event.conversationId);
-      if (cached.isNotEmpty) {
-        ConversationModel conversation;
-        try {
-          final conversations = await _chatApi.getConversations();
-          conversation = conversations.firstWhere(
-            (c) => c.id == event.conversationId,
-            orElse: () => ConversationModel(
-              id: event.conversationId,
-              otherUser: const ChatUserModel(id: '', username: 'Unknown'),
-              lastMessageAt: DateTime.now(),
-              createdAt: DateTime.now(),
-            ),
-          );
-        } catch (_) {
-          conversation = ConversationModel(
+      ConversationModel conversation;
+      try {
+        final conversations = _isOnline
+            ? await _chatApi.getConversations()
+            : await _offline.getCachedConversations();
+        conversation = conversations.firstWhere(
+          (c) => c.id == event.conversationId,
+          orElse: () => ConversationModel(
             id: event.conversationId,
             otherUser: const ChatUserModel(id: '', username: 'Unknown'),
             lastMessageAt: DateTime.now(),
             createdAt: DateTime.now(),
-          );
-        }
-        emit(
-          MessagesLoaded(
-            conversationId: event.conversationId,
-            conversation: conversation,
-            messages: cached,
-            hasMore: false,
-            currentPage: 1,
           ),
         );
-      } else {
-        emit(const MessagesError('Could not load messages'));
+      } catch (_) {
+        conversation = ConversationModel(
+          id: event.conversationId,
+          otherUser: const ChatUserModel(id: '', username: 'Unknown'),
+          lastMessageAt: DateTime.now(),
+          createdAt: DateTime.now(),
+        );
       }
+      emit(
+        MessagesLoaded(
+          conversationId: event.conversationId,
+          conversation: conversation,
+          messages: cached,
+          hasMore: false,
+          currentPage: 1,
+        ),
+      );
     }
   }
 
@@ -373,8 +386,6 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
       _messagesCache[event.targetConversationId] = updated;
       await _offline.cacheMessages(event.targetConversationId, updated);
       emit(current.copyWith(messages: updated));
-    } else {
-      add(RefreshConversations());
     }
   }
 

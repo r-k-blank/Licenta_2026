@@ -78,6 +78,25 @@ class ConversationModel extends Equatable {
 
   String? get displayAvatar => isGroup ? avatar : otherUser.avatar;
 
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'otherUser': otherUser.toJson(),
+      'lastMessage': lastMessage?.toJson(),
+      'unreadCount': unreadCount,
+      'lastMessageAt': lastMessageAt.toIso8601String(),
+      'lastMessagePreview': lastMessagePreview,
+      'createdAt': createdAt.toIso8601String(),
+      'isGroup': isGroup,
+      'name': name,
+      'avatar': avatar,
+      'memberCount': memberCount,
+      'members': members.map((m) => m.toJson()).toList(),
+      'isMuted': isMuted,
+      'mutedUntil': mutedUntil?.toIso8601String(),
+    };
+  }
+
   ConversationModel copyWith({
     String? id,
     ChatUserModel? otherUser,
@@ -158,6 +177,16 @@ class ConversationMemberModel extends Equatable {
     );
   }
 
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'username': username,
+      'avatar': avatar,
+      'role': role,
+      'lastSeenAt': lastSeenAt?.toIso8601String(),
+    };
+  }
+
   @override
   List<Object?> get props => [id, username, avatar, role, lastSeenAt];
 }
@@ -179,6 +208,14 @@ class ChatUserModel extends Equatable {
       username: json['username'] ?? 'Unknown',
       avatar: json['avatar'],
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'username': username,
+      'avatar': avatar,
+    };
   }
 
   @override

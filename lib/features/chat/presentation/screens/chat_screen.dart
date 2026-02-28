@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/services/upload_api_service.dart';
@@ -35,6 +35,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _focusNode = FocusNode();
   final _chatApi = ChatApiService();
   final _audioRecorder = AudioRecorder();
+  final _audioPlayer = AudioPlayer();
 
   StreamSubscription? _messageSub;
   StreamSubscription? _updatedSub;
@@ -44,8 +45,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   bool _searchMode = false;
   bool _isRecording = false;
+  bool _didInitialScroll = false;
   int _recordSeconds = 0;
   DateTime? _recordStart;
+  String? _playingAudioUrl;
 
   @override
   void initState() {
@@ -53,6 +56,10 @@ class _ChatScreenState extends State<ChatScreen> {
     PushNotificationService().setActiveConversation(widget.conversationId);
     context.read<ChatBloc>().add(LoadMessages(widget.conversationId));
     _scrollController.addListener(_onScroll);
+    _audioPlayer.onPlayerComplete.listen((_) {
+      if (!mounted) return;
+      setState(() => _playingAudioUrl = null);
+    });
     _bindRealtime();
   }
 
@@ -65,6 +72,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _readSub?.cancel();
     _recordTimer?.cancel();
     _audioRecorder.dispose();
+    _audioPlayer.dispose();
     _messageController.dispose();
     _searchController.dispose();
     _scrollController.dispose();
@@ -142,6 +150,11 @@ class _ChatScreenState extends State<ChatScreen> {
         curve: Curves.easeOut,
       );
     });
+  }
+
+  void _jumpToBottom() {
+    if (!_scrollController.hasClients) return;
+    _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
   }
 
   void _sendText() {
@@ -345,11 +358,54 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _openAudio(String? url) async {
     if (url == null) return;
-    final uri = Uri.tryParse(url);
-    if (uri == null) return;
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    try {
+      if (_playingAudioUrl == url) {
+        await _audioPlayer.stop();
+        if (!mounted) return;
+        setState(() => _playingAudioUrl = null);
+        return;
+      }
+
+      await _audioPlayer.stop();
+      await _audioPlayer.play(UrlSource(url));
+      if (!mounted) return;
+      setState(() => _playingAudioUrl = url);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nu pot reda mesajul vocal')),
+      );
     }
+  }
+
+  void _showSeenByDetails(MessageModel message) {
+    if (message.seenBy.isEmpty) return;
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView.builder(
+          shrinkWrap: true,
+          itemCount: message.seenBy.length,
+          itemBuilder: (context, index) {
+            final seen = message.seenBy[index];
+            final seenAt = seen.seenAt;
+            final timeText = seenAt == null
+                ? '-'
+                : '${seenAt.day.toString().padLeft(2, '0')}/${seenAt.month.toString().padLeft(2, '0')} ${seenAt.hour.toString().padLeft(2, '0')}:${seenAt.minute.toString().padLeft(2, '0')}';
+            return ListTile(
+              leading: CircleAvatar(
+                backgroundImage: seen.avatar != null ? NetworkImage(seen.avatar!) : null,
+                child: seen.avatar == null
+                    ? Text(seen.username.isNotEmpty ? seen.username[0].toUpperCase() : '?')
+                    : null,
+              ),
+              title: Text(seen.username),
+              subtitle: Text('Seen at $timeText'),
+            );
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -426,12 +482,18 @@ class _ChatScreenState extends State<ChatScreen> {
       body: BlocBuilder<ChatBloc, ChatState>(
         builder: (context, state) {
           if (state is MessagesLoading) {
+            _didInitialScroll = false;
             return const Center(child: CircularProgressIndicator());
           }
           if (state is MessagesError) {
             return Center(child: Text(state.message));
           }
           if (state is! MessagesLoaded) return const SizedBox();
+
+          if (!_didInitialScroll) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToBottom());
+            _didInitialScroll = true;
+          }
 
           final messages = state.isSearching ? state.searchResults : state.messages;
           return Column(
@@ -448,102 +510,137 @@ class _ChatScreenState extends State<ChatScreen> {
                           final isOwn = m.isOwn;
                           return GestureDetector(
                             onLongPress: () => _handleLongPress(m),
-                            child: Align(
-                              alignment:
-                                  isOwn ? Alignment.centerRight : Alignment.centerLeft,
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.all(10),
-                                constraints: const BoxConstraints(maxWidth: 280),
-                                decoration: BoxDecoration(
-                                  color: isOwn ? AppColors.primary : Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (m.forwardedFrom != null)
-                                      Text(
-                                        'Forwarded from ${m.forwardedFrom!.senderName}',
-                                        style: TextStyle(
-                                          color: isOwn ? Colors.white70 : Colors.grey,
-                                          fontSize: 10,
-                                        ),
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                mainAxisAlignment:
+                                    isOwn ? MainAxisAlignment.end : MainAxisAlignment.start,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (!isOwn) ...[
+                                    CircleAvatar(
+                                      radius: 14,
+                                      backgroundImage: m.senderAvatar.isNotEmpty
+                                          ? NetworkImage(m.senderAvatar)
+                                          : null,
+                                      child: m.senderAvatar.isEmpty
+                                          ? Text(
+                                              m.senderName.isNotEmpty
+                                                  ? m.senderName[0].toUpperCase()
+                                                  : '?',
+                                              style: const TextStyle(fontSize: 10),
+                                            )
+                                          : null,
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.all(10),
+                                      constraints: const BoxConstraints(maxWidth: 280),
+                                      decoration: BoxDecoration(
+                                        color: isOwn ? AppColors.primary : Colors.white,
+                                        borderRadius: BorderRadius.circular(12),
                                       ),
-                                    if (m.type == MessageType.voice)
-                                      InkWell(
-                                        onTap: () => _openAudio(m.audioUrl),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.play_circle_fill,
-                                              color: isOwn
-                                                  ? Colors.white
-                                                  : AppColors.primary,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              'Voice ${(m.durationMs ?? 0) ~/ 1000}s',
-                                              style: TextStyle(
-                                                color: isOwn
-                                                    ? Colors.white
-                                                    : Colors.black87,
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          if (!isOwn)
+                                            Padding(
+                                              padding: const EdgeInsets.only(bottom: 3),
+                                              child: Text(
+                                                m.senderName,
+                                                style: TextStyle(
+                                                  color: Colors.grey.shade600,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
                                               ),
                                             ),
-                                          ],
-                                        ),
-                                      )
-                                    else
-                                      Text(
-                                        m.content,
-                                        style: TextStyle(
-                                          color: isOwn ? Colors.white : Colors.black87,
-                                        ),
-                                      ),
-                                    const SizedBox(height: 4),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}',
-                                          style: TextStyle(
-                                            color: isOwn ? Colors.white70 : Colors.grey,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                        if (m.editedAt != null) ...[
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            'edited',
-                                            style: TextStyle(
-                                              color: isOwn ? Colors.white70 : Colors.grey,
-                                              fontSize: 10,
+                                          if (m.forwardedFrom != null)
+                                            Text(
+                                              'Forwarded from ${m.forwardedFrom!.senderName}',
+                                              style: TextStyle(
+                                                color: isOwn ? Colors.white70 : Colors.grey,
+                                                fontSize: 10,
+                                              ),
                                             ),
+                                          if (m.type == MessageType.voice)
+                                            InkWell(
+                                              onTap: () => _openAudio(m.audioUrl),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    _playingAudioUrl == m.audioUrl
+                                                        ? Icons.stop_circle
+                                                        : Icons.play_circle_fill,
+                                                    color: isOwn
+                                                        ? Colors.white
+                                                        : AppColors.primary,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Text(
+                                                    'Voice ${(m.durationMs ?? 0) ~/ 1000}s',
+                                                    style: TextStyle(
+                                                      color: isOwn
+                                                          ? Colors.white
+                                                          : Colors.black87,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          else
+                                            Text(
+                                              m.content,
+                                              style: TextStyle(
+                                                color: isOwn ? Colors.white : Colors.black87,
+                                              ),
+                                            ),
+                                          const SizedBox(height: 4),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}',
+                                                style: TextStyle(
+                                                  color: isOwn ? Colors.white70 : Colors.grey,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                              if (m.editedAt != null) ...[
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  'edited',
+                                                  style: TextStyle(
+                                                    color: isOwn ? Colors.white70 : Colors.grey,
+                                                    fontSize: 10,
+                                                  ),
+                                                ),
+                                              ],
+                                              if (isOwn) ...[
+                                                const SizedBox(width: 4),
+                                                GestureDetector(
+                                                  onTap: m.isRead && m.seenBy.isNotEmpty
+                                                      ? () => _showSeenByDetails(m)
+                                                      : null,
+                                                  child: Icon(
+                                                    m.isRead ? Icons.done_all : Icons.done,
+                                                    size: 14,
+                                                    color: m.isRead
+                                                        ? Colors.blue.shade200
+                                                        : Colors.white70,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
                                           ),
                                         ],
-                                        if (isOwn) ...[
-                                          const SizedBox(width: 4),
-                                          Icon(
-                                            m.isRead ? Icons.done_all : Icons.done,
-                                            size: 14,
-                                            color: m.isRead
-                                                ? Colors.blue.shade200
-                                                : Colors.white70,
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                    if (isOwn && m.seenBy.isNotEmpty)
-                                      Text(
-                                        'Seen by ${m.seenBy.first.username}',
-                                        style: TextStyle(
-                                          color: isOwn ? Colors.white70 : Colors.grey,
-                                          fontSize: 10,
-                                        ),
                                       ),
-                                  ],
-                                ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           );
