@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -10,6 +9,7 @@ import 'package:my_atlas/features/social/presentation/widgets/feed_post_card.dar
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/tile_server_config.dart';
 import '../../domain/entities/map_item.dart';
+import '../../domain/repositories/map_repository.dart';
 import '../bloc/discover_bloc.dart';
 import '../bloc/discover_event.dart';
 import '../bloc/discover_state.dart';
@@ -24,6 +24,17 @@ class DiscoverScreen extends StatefulWidget {
 }
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
+  static const Map<String, String> _poiFilterLabels = {
+    'food': 'Food',
+    'culture': 'Culture',
+    'nature': 'Nature',
+    'shopping': 'Shopping',
+    'stay': 'Stay',
+    'transport': 'Transport',
+    'health': 'Health',
+    'other': 'Other',
+  };
+
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
 
@@ -35,6 +46,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   void initState() {
     super.initState();
     _locateUser();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _locateUser() async {
@@ -91,9 +108,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           }
         },
         builder: (context, state) {
-          final List<MapItem> items = state is DiscoverLoaded
-              ? state.mapItems
-              : [];
+          final loadedState = state is DiscoverLoaded
+              ? state
+              : const DiscoverLoaded();
+          final items = loadedState.mapItems;
 
           if (_isLoadingLocation) {
             return const Center(child: CircularProgressIndicator());
@@ -203,43 +221,52 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ],
               ),
 
-              // SEARCH BAR
+              // SEARCH + FILTERS
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16.0,
                     vertical: 8.0,
                   ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(30),
-                      boxShadow: const [
-                        BoxShadow(blurRadius: 10, color: Colors.black12),
-                      ],
-                    ),
-                    child: TextField(
-                      controller: _searchController,
-                      decoration: InputDecoration(
-                        hintText: "Search city (e.g. Rome, Tokyo)...",
-                        prefixIcon: const Icon(
-                          Icons.search,
-                          color: AppColors.primary,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(30),
+                          boxShadow: const [
+                            BoxShadow(blurRadius: 10, color: Colors.black12),
+                          ],
                         ),
-                        suffixIcon: IconButton(
-                          icon: const Icon(
-                            Icons.arrow_forward,
-                            color: AppColors.secondary,
+                        child: TextField(
+                          controller: _searchController,
+                          decoration: InputDecoration(
+                            hintText: "Search city (e.g. Rome, Tokyo)...",
+                            prefixIcon: const Icon(
+                              Icons.search,
+                              color: AppColors.primary,
+                            ),
+                            suffixIcon: IconButton(
+                              icon: const Icon(
+                                Icons.arrow_forward,
+                                color: AppColors.secondary,
+                              ),
+                              onPressed: _performSearch,
+                            ),
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 15,
+                            ),
                           ),
-                          onPressed: _performSearch,
-                        ),
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(
-                          vertical: 15,
+                          onSubmitted: (_) => _performSearch(),
                         ),
                       ),
-                      onSubmitted: (_) => _performSearch(),
-                    ),
+                      const SizedBox(height: 10),
+                      _buildFilterControls(context, loadedState),
+                      const SizedBox(height: 8),
+                      _buildResultsSummary(loadedState),
+                    ],
                   ),
                 ),
               ),
@@ -262,6 +289,269 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             }
           },
         ),
+      ),
+    );
+  }
+
+  Widget _buildFilterControls(BuildContext context, DiscoverLoaded state) {
+    final isPoiControlsDisabled =
+        state.sourceMode == DiscoverSourceMode.postsOnly;
+
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.95),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: const [BoxShadow(blurRadius: 10, color: Colors.black12)],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _buildChoicePill(
+                  label: 'Mixed',
+                  selected: state.sourceMode == DiscoverSourceMode.mixed,
+                  onTap: () {
+                    context.read<DiscoverBloc>().add(
+                      const DiscoverSourceModeChanged(DiscoverSourceMode.mixed),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _buildChoicePill(
+                  label: 'POI only',
+                  selected: state.sourceMode == DiscoverSourceMode.poiOnly,
+                  onTap: () {
+                    context.read<DiscoverBloc>().add(
+                      const DiscoverSourceModeChanged(DiscoverSourceMode.poiOnly),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _buildChoicePill(
+                  label: 'Posts only',
+                  selected: state.sourceMode == DiscoverSourceMode.postsOnly,
+                  onTap: () {
+                    context.read<DiscoverBloc>().add(
+                      const DiscoverSourceModeChanged(
+                        DiscoverSourceMode.postsOnly,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.95),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: const [BoxShadow(blurRadius: 10, color: Colors.black12)],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _buildChoicePill(
+                  label: 'Nearest',
+                  selected: state.sortMode == DiscoverSortMode.nearest,
+                  onTap: () {
+                    context.read<DiscoverBloc>().add(
+                      const DiscoverSortModeChanged(DiscoverSortMode.nearest),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _buildChoicePill(
+                  label: 'Popular',
+                  selected: state.sortMode == DiscoverSortMode.popular,
+                  onTap: () {
+                    context.read<DiscoverBloc>().add(
+                      const DiscoverSortModeChanged(DiscoverSortMode.popular),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Opacity(
+          opacity: isPoiControlsDisabled ? 0.45 : 1.0,
+          child: IgnorePointer(
+            ignoring: isPoiControlsDisabled,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _buildCategoryChip(
+                    label: 'All',
+                    count: state.totalFacetCount,
+                    selected: !state.isPoiFilterActive,
+                    onTap: () {
+                      context.read<DiscoverBloc>().add(
+                        const DiscoverPoiCategoriesCleared(),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  ..._poiFilterLabels.entries.map((entry) {
+                    final key = entry.key;
+                    final count = state.poiFacetCounts[key] ?? 0;
+                    final selected = state.selectedPoiCategories.contains(key);
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: _buildCategoryChip(
+                        label: entry.value,
+                        count: count,
+                        selected: selected,
+                        onTap: () {
+                          context.read<DiscoverBloc>().add(
+                            DiscoverPoiCategoryToggled(key),
+                          );
+                        },
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChoicePill({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.secondary.withOpacity(0.15)
+              : Colors.grey.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected
+                ? AppColors.secondary
+                : Colors.grey.withOpacity(0.2),
+          ),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: selected ? AppColors.secondary : AppColors.primary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryChip({
+    required String label,
+    required int count,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(22),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.primary.withOpacity(0.12)
+              : Colors.white.withOpacity(0.9),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: selected
+                ? AppColors.primary
+                : Colors.grey.withOpacity(0.3),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: selected ? AppColors.primary : Colors.grey[800],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: selected
+                    ? AppColors.primary
+                    : AppColors.secondary.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: selected ? Colors.white : AppColors.secondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildResultsSummary(DiscoverLoaded state) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.92),
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [BoxShadow(blurRadius: 8, color: Colors.black12)],
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.filter_alt, size: 16, color: AppColors.primary),
+          const SizedBox(width: 8),
+          Text(
+            '${state.mapItems.length} results',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.primary,
+            ),
+          ),
+          const Spacer(),
+          Text(
+            'POI ${state.totalPoiCount} • Posts ${state.totalPostCount}',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.grey[700],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -311,10 +601,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       ),
       // Locație din Backend (ATLAS)
       MapItemPlace p => Container(
-        decoration: const BoxDecoration(
-          color: Colors.blue, // Culoare distinctă pentru locurile tale
+        decoration: BoxDecoration(
+          color: _getColorForPlaceCategory(p.place.category),
           shape: BoxShape.circle,
-          boxShadow: [BoxShadow(blurRadius: 2, color: Colors.black26)],
+          boxShadow: const [BoxShadow(blurRadius: 2, color: Colors.black26)],
         ),
         child: Icon(
           _getIconForType(p.place.type),
@@ -336,6 +626,27 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         ),
       ),
     };
+  }
+
+  Color _getColorForPlaceCategory(String category) {
+    switch (category.toLowerCase()) {
+      case 'food':
+        return Colors.deepOrange;
+      case 'culture':
+        return Colors.purple;
+      case 'nature':
+        return Colors.green;
+      case 'shopping':
+        return Colors.pink;
+      case 'stay':
+        return Colors.indigo;
+      case 'transport':
+        return Colors.blueGrey;
+      case 'health':
+        return Colors.teal;
+      default:
+        return Colors.blue;
+    }
   }
 
   IconData _getIconForType(String type) {
@@ -372,7 +683,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           icon = Icons.person;
         } else if (item is MapItemPlace) {
           title = item.place.name;
-          subtitle = "${item.place.type} • ${item.place.distanceMeters.toStringAsFixed(0)}m away";
+          subtitle = "${item.place.category} • ${item.place.type} • ${item.place.distanceMeters.toStringAsFixed(0)}m away";
           icon = _getIconForType(item.place.type);
         }
 

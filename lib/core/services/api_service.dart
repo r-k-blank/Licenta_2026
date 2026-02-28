@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'secure_storage_service.dart';
 
 /// Client HTTP centralizat pentru comunicarea cu backend-ul ATLAS
@@ -15,8 +16,8 @@ class ApiService {
   
   // URL-ul backend-ului - Cloudflare Tunnel
   static String get baseUrl {
-    // Folosim Cloudflare Tunnel pentru acces de oriunde
-    return 'http://192.168.1.7:3000';
+    // Prioritizează URL-ul din .env pentru a evita hardcodarea IP-ului local
+    return dotenv.env['API_URL'] ?? 'http://10.0.2.2:3000';
   }
 
   ApiService._internal() {

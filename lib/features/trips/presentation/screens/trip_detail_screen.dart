@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -17,6 +19,8 @@ import '../../domain/entities/activity.dart';
 
 import 'explore_region_screen.dart';
 
+enum _ItineraryViewMode { timeline, calendar }
+
 class TripDetailScreen extends StatefulWidget {
   final Trip trip;
 
@@ -30,6 +34,10 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
   List<Activity> _activities = [];
   bool _isLoading = true;
   late TabController _tabController;
+  StreamSubscription<List<Activity>>? _activitiesSubscription;
+  _ItineraryViewMode _itineraryViewMode = _ItineraryViewMode.timeline;
+  late DateTime _selectedCalendarDay;
+  late DateTime _visibleCalendarMonth;
   bool _hasActiveTrip = false;
   bool _isDownloadedOffline = false;
   bool _isDownloading = false;
@@ -78,6 +86,12 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 4, vsync: this);
+    _selectedCalendarDay = _dateOnly(widget.trip.startDate);
+    _visibleCalendarMonth = DateTime(
+      _selectedCalendarDay.year,
+      _selectedCalendarDay.month,
+      1,
+    );
     _tabController.addListener(() {
       setState(() {}); // Rebuild to show/hide FAB
     });
@@ -114,21 +128,65 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _activitiesSubscription?.cancel();
     _tabController.dispose();
     super.dispose();
   }
 
   Future<void> _loadActivities() async {
     final repo = context.read<TripRepository>();
-    // Ascultăm stream-ul pentru actualizări
-    repo.getActivities(widget.trip.id).listen((activities) {
+    _activitiesSubscription?.cancel();
+    _activitiesSubscription = repo.getActivities(widget.trip.id).listen((activities) {
+      final sortedActivities = [...activities]
+        ..sort((a, b) => a.time.compareTo(b.time));
       if (mounted) {
         setState(() {
-          _activities = activities;
+          _activities = sortedActivities;
+          _syncCalendarSelection(sortedActivities);
           _isLoading = false;
         });
       }
     });
+  }
+
+  DateTime _dateOnly(DateTime value) => DateTime(value.year, value.month, value.day);
+
+  bool _isSameDate(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  void _syncCalendarSelection(List<Activity> activities) {
+    if (activities.isEmpty) return;
+
+    final hasSelectedDayActivity = activities.any(
+      (activity) => _isSameDate(activity.time, _selectedCalendarDay),
+    );
+
+    if (!hasSelectedDayActivity) {
+      _selectedCalendarDay = _dateOnly(activities.first.time);
+    }
+
+    _visibleCalendarMonth = DateTime(
+      _selectedCalendarDay.year,
+      _selectedCalendarDay.month,
+      1,
+    );
+  }
+
+  Map<DateTime, List<Activity>> _groupActivitiesByDate(List<Activity> activities) {
+    final groupedActivities = <DateTime, List<Activity>>{};
+
+    for (final activity in activities) {
+      final dayKey = _dateOnly(activity.time);
+      groupedActivities.putIfAbsent(dayKey, () => []);
+      groupedActivities[dayKey]!.add(activity);
+    }
+
+    for (final dayActivities in groupedActivities.values) {
+      dayActivities.sort((a, b) => a.time.compareTo(b.time));
+    }
+
+    return groupedActivities;
   }
   
   Future<void> _startOrResumeTrip() async {
@@ -1248,31 +1306,96 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
       );
     }
 
-    // Grupăm activitățile pe zile
-    final Map<String, List<Activity>> groupedActivities = {};
-    for (final activity in _activities) {
-      final dayKey = DateFormat('yyyy-MM-dd').format(activity.time);
-      groupedActivities.putIfAbsent(dayKey, () => []);
-      groupedActivities[dayKey]!.add(activity);
-    }
-
-    // Sortăm zilele
+    final groupedActivities = _groupActivitiesByDate(_activities);
     final sortedDays = groupedActivities.keys.toList()..sort();
 
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: ChoiceChip(
+                  label: const Text('Timeline'),
+                  selected: _itineraryViewMode == _ItineraryViewMode.timeline,
+                  selectedColor: AppColors.secondary.withOpacity(0.15),
+                  labelStyle: TextStyle(
+                    color: _itineraryViewMode == _ItineraryViewMode.timeline
+                        ? AppColors.secondary
+                        : Colors.grey[700],
+                    fontWeight: FontWeight.w600,
+                  ),
+                  side: BorderSide(
+                    color: _itineraryViewMode == _ItineraryViewMode.timeline
+                        ? AppColors.secondary
+                        : Colors.grey.withOpacity(0.3),
+                  ),
+                  onSelected: (_) {
+                    setState(() => _itineraryViewMode = _ItineraryViewMode.timeline);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ChoiceChip(
+                  label: const Text('Calendar'),
+                  selected: _itineraryViewMode == _ItineraryViewMode.calendar,
+                  selectedColor: AppColors.secondary.withOpacity(0.15),
+                  labelStyle: TextStyle(
+                    color: _itineraryViewMode == _ItineraryViewMode.calendar
+                        ? AppColors.secondary
+                        : Colors.grey[700],
+                    fontWeight: FontWeight.w600,
+                  ),
+                  side: BorderSide(
+                    color: _itineraryViewMode == _ItineraryViewMode.calendar
+                        ? AppColors.secondary
+                        : Colors.grey.withOpacity(0.3),
+                  ),
+                  onSelected: (_) {
+                    setState(() => _itineraryViewMode = _ItineraryViewMode.calendar);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            child: _itineraryViewMode == _ItineraryViewMode.timeline
+                ? _buildTimelineItinerary(
+                    context,
+                    repo,
+                    groupedActivities,
+                    sortedDays,
+                  )
+                : _buildCalendarItinerary(context, repo, groupedActivities),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTimelineItinerary(
+    BuildContext context,
+    TripRepository repo,
+    Map<DateTime, List<Activity>> groupedActivities,
+    List<DateTime> sortedDays,
+  ) {
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      key: const ValueKey('timeline_itinerary'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       itemCount: sortedDays.length,
       itemBuilder: (context, dayIndex) {
-        final dayKey = sortedDays[dayIndex];
-        final dayActivities = groupedActivities[dayKey]!
-          ..sort((a, b) => a.time.compareTo(b.time));
-        final dayDate = DateTime.parse(dayKey);
+        final dayDate = sortedDays[dayIndex];
+        final dayActivities = groupedActivities[dayDate]!;
         final dayNumber = dayIndex + 1;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header-ul zilei
             Container(
               margin: const EdgeInsets.only(top: 8, bottom: 12),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1349,7 +1472,6 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
                 ],
               ),
             ),
-            // Lista de activități pentru această zi
             ...dayActivities.asMap().entries.map((entry) {
               final index = entry.key;
               final activity = entry.value;
@@ -1363,11 +1485,351 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
                 repo,
               );
             }),
-            if (dayIndex < sortedDays.length - 1)
-              const SizedBox(height: 8),
+            if (dayIndex < sortedDays.length - 1) const SizedBox(height: 8),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildCalendarItinerary(
+    BuildContext context,
+    TripRepository repo,
+    Map<DateTime, List<Activity>> groupedActivities,
+  ) {
+    final monthStart = DateTime(
+      _visibleCalendarMonth.year,
+      _visibleCalendarMonth.month,
+      1,
+    );
+    final gridStart = monthStart.subtract(Duration(days: monthStart.weekday - 1));
+    final visibleDays = List.generate(
+      42,
+      (index) => gridStart.add(Duration(days: index)),
+    );
+    final selectedDayActivities = groupedActivities[_selectedCalendarDay] ?? [];
+
+    return ListView(
+      key: const ValueKey('calendar_itinerary'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.05),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                onPressed: () {
+                  setState(() {
+                    _visibleCalendarMonth = DateTime(
+                      _visibleCalendarMonth.year,
+                      _visibleCalendarMonth.month - 1,
+                      1,
+                    );
+                  });
+                },
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Text(
+                  DateFormat('MMMM yyyy').format(monthStart),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () {
+                  setState(() {
+                    _visibleCalendarMonth = DateTime(
+                      _visibleCalendarMonth.year,
+                      _visibleCalendarMonth.month + 1,
+                      1,
+                    );
+                  });
+                },
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.05),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: const [
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'Mon',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'Tue',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'Wed',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'Thu',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'Fri',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'Sat',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'Sun',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                itemCount: visibleDays.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  mainAxisSpacing: 6,
+                  crossAxisSpacing: 6,
+                  childAspectRatio: 0.9,
+                ),
+                itemBuilder: (context, index) {
+                  final day = visibleDays[index];
+                  final dayKey = _dateOnly(day);
+                  final activityCount = groupedActivities[dayKey]?.length ?? 0;
+                  final isSelected = _isSameDate(day, _selectedCalendarDay);
+                  final isToday = _isSameDate(day, DateTime.now());
+                  final isCurrentMonth =
+                      day.month == monthStart.month && day.year == monthStart.year;
+
+                  return GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _selectedCalendarDay = dayKey;
+                        _visibleCalendarMonth = DateTime(day.year, day.month, 1);
+                      });
+                    },
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppColors.secondary.withOpacity(0.18)
+                            : isToday
+                                ? AppColors.primary.withOpacity(0.08)
+                                : Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isSelected
+                              ? AppColors.secondary
+                              : isToday
+                                  ? AppColors.primary.withOpacity(0.5)
+                                  : Colors.grey.withOpacity(0.2),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            '${day.day}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: isCurrentMonth
+                                  ? AppColors.primary
+                                  : Colors.grey.withOpacity(0.5),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          if (activityCount > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? AppColors.secondary
+                                    : AppColors.success.withOpacity(0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '$activityCount',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : AppColors.success,
+                                ),
+                              ),
+                            )
+                          else
+                            const SizedBox(height: 14),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.primary.withOpacity(0.06),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.event, color: AppColors.primary.withOpacity(0.8), size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  DateFormat('EEEE, d MMMM yyyy').format(_selectedCalendarDay),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+              Text(
+                '${selectedDayActivities.length} ${selectedDayActivities.length == 1 ? 'activity' : 'activities'}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey[700],
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (selectedDayActivities.isEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.withOpacity(0.2)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.event_busy, color: Colors.grey[500], size: 18),
+                const SizedBox(width: 8),
+                Text(
+                  'No activities for this day',
+                  style: TextStyle(color: Colors.grey[700]),
+                ),
+              ],
+            ),
+          )
+        else
+          ...selectedDayActivities.asMap().entries.map((entry) {
+            final index = entry.key;
+            final activity = entry.value;
+            final isLast = index == selectedDayActivities.length - 1;
+            return _buildCompactActivityCard(
+              context,
+              activity,
+              index + 1,
+              isLast,
+              repo,
+            );
+          }),
+      ],
     );
   }
 
@@ -1939,6 +2401,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
                       // TAB 1: FORMULAR MANUAL
                       _ManualActivityForm(
                         tripId: widget.trip.id,
+                        initialDate: _selectedCalendarDay,
                         onActivityAdded: () => Navigator.pop(ctx),
                       ),
 
@@ -1994,11 +2457,18 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
                       color: AppColors.success,
                     ),
                     onPressed: () {
+                      final now = DateTime.now();
                       // Adăugăm item-ul din wishlist în excursie
                       final activity = Activity(
                         id: '', // ID nou
                         title: item.title,
-                        time: DateTime.now(),
+                        time: DateTime(
+                          _selectedCalendarDay.year,
+                          _selectedCalendarDay.month,
+                          _selectedCalendarDay.day,
+                          now.hour,
+                          now.minute,
+                        ),
                         type: item.type,
                         latitude: item.latitude,
                         longitude: item.longitude,
@@ -2029,10 +2499,12 @@ class _TripDetailScreenState extends State<TripDetailScreen> with SingleTickerPr
 /// Menține starea corect când se navighează la LocationPickerScreen
 class _ManualActivityForm extends StatefulWidget {
   final String tripId;
+  final DateTime initialDate;
   final VoidCallback onActivityAdded;
 
   const _ManualActivityForm({
     required this.tripId,
+    required this.initialDate,
     required this.onActivityAdded,
   });
 
@@ -2042,9 +2514,20 @@ class _ManualActivityForm extends StatefulWidget {
 
 class _ManualActivityFormState extends State<_ManualActivityForm> {
   final _titleController = TextEditingController();
+  late DateTime _selectedDate;
   TimeOfDay _selectedTime = TimeOfDay.now();
   String _selectedType = 'other';
   LatLng? _pickedLocation;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDate = DateTime(
+      widget.initialDate.year,
+      widget.initialDate.month,
+      widget.initialDate.day,
+    );
+  }
 
   @override
   void dispose() {
@@ -2068,6 +2551,25 @@ class _ManualActivityFormState extends State<_ManualActivityForm> {
             ),
           ),
           const SizedBox(height: 16),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text("Date: ${DateFormat('d MMM yyyy').format(_selectedDate)}"),
+            leading: const Icon(Icons.calendar_today),
+            onTap: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _selectedDate,
+                firstDate: DateTime(2000),
+                lastDate: DateTime(2100),
+              );
+              if (picked != null) {
+                setState(() {
+                  _selectedDate = DateTime(picked.year, picked.month, picked.day);
+                });
+              }
+            },
+          ),
+          const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
@@ -2151,11 +2653,10 @@ class _ManualActivityFormState extends State<_ManualActivityForm> {
 
   void _submitActivity() {
     if (_titleController.text.isNotEmpty) {
-      final now = DateTime.now();
       final activityDate = DateTime(
-        now.year,
-        now.month,
-        now.day,
+        _selectedDate.year,
+        _selectedDate.month,
+        _selectedDate.day,
         _selectedTime.hour,
         _selectedTime.minute,
       );
@@ -2202,6 +2703,7 @@ class _EditActivityForm extends StatefulWidget {
 
 class _EditActivityFormState extends State<_EditActivityForm> {
   late final TextEditingController _titleController;
+  late DateTime _selectedDate;
   late TimeOfDay _selectedTime;
   late String _selectedType;
   LatLng? _pickedLocation;
@@ -2210,6 +2712,11 @@ class _EditActivityFormState extends State<_EditActivityForm> {
   void initState() {
     super.initState();
     _titleController = TextEditingController(text: widget.activity.title);
+    _selectedDate = DateTime(
+      widget.activity.time.year,
+      widget.activity.time.month,
+      widget.activity.time.day,
+    );
     _selectedTime = TimeOfDay(
       hour: widget.activity.time.hour,
       minute: widget.activity.time.minute,
@@ -2264,6 +2771,25 @@ class _EditActivityFormState extends State<_EditActivityForm> {
               ),
             ),
             const SizedBox(height: 16),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text("Date: ${DateFormat('d MMM yyyy').format(_selectedDate)}"),
+              leading: const Icon(Icons.calendar_today),
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _selectedDate,
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime(2100),
+                );
+                if (picked != null) {
+                  setState(() {
+                    _selectedDate = DateTime(picked.year, picked.month, picked.day);
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 6),
             Row(
               children: [
                 Expanded(
@@ -2359,11 +2885,10 @@ class _EditActivityFormState extends State<_EditActivityForm> {
 
   void _submitEdit() {
     if (_titleController.text.isNotEmpty) {
-      final now = DateTime.now();
       final activityDate = DateTime(
-        widget.activity.time.year,
-        widget.activity.time.month,
-        widget.activity.time.day,
+        _selectedDate.year,
+        _selectedDate.month,
+        _selectedDate.day,
         _selectedTime.hour,
         _selectedTime.minute,
       );

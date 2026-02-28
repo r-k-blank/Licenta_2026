@@ -1,44 +1,109 @@
-import 'dart:convert';
 import '../../../../core/services/api_service.dart';
 import '../models/place_model.dart';
+
+class PlacesSearchResult {
+  final List<PlaceModel> places;
+  final Map<String, int> facetCounts;
+  final int totalCount;
+
+  const PlacesSearchResult({
+    required this.places,
+    required this.facetCounts,
+    required this.totalCount,
+  });
+}
 
 class PlacesRemoteDataSource {
   final ApiService _api = ApiService();
 
-  Future<List<PlaceModel>> getNearbyPlaces({
+  Future<PlacesSearchResult> getNearbyPlaces({
     required double lat,
     required double lon,
     double radius = 1000,
     String? query,
+    List<String> categories = const [],
+    String sort = 'nearest',
+    bool includeFacets = true,
   }) async {
     final queryParams = {
       'lat': lat.toString(),
       'lon': lon.toString(),
       'radius': radius.toString(),
+      'extended': 'true',
+      'sort': sort,
+      'includeFacets': includeFacets.toString(),
       if (query != null && query.isNotEmpty) 'q': query,
+      if (categories.isNotEmpty) 'categories': categories.join(','),
     };
 
     try {
-      final response = await _api.get('/places/search', queryParameters: queryParams);
+      final response = await _api.get(
+        '/places/search',
+        queryParameters: queryParams,
+      );
 
       if (response.statusCode == 200) {
-        final List<dynamic> data = response.data;
-        return data.map((json) => PlaceModel.fromJson(json)).toList();
-      } else {
-        throw Exception('Failed to load places: ${response.statusCode}');
+        final data = response.data;
+
+        // Compatibilitate: backend vechi poate întoarce listă simplă.
+        if (data is List) {
+          final places = data.map((json) => PlaceModel.fromJson(json)).toList();
+          return PlacesSearchResult(
+            places: places,
+            facetCounts: _buildFacetsFromPlaces(places),
+            totalCount: places.length,
+          );
+        }
+
+        if (data is Map) {
+          final mapData = Map<String, dynamic>.from(data as Map);
+          final items = (mapData['items'] as List<dynamic>? ?? const []);
+          final places = items.map((json) => PlaceModel.fromJson(json)).toList();
+
+          final rawFacets = (mapData['facets'] as Map<String, dynamic>?) ?? const {};
+          final facets = <String, int>{};
+          for (final entry in rawFacets.entries) {
+            final key = entry.key.toLowerCase();
+            final value = entry.value;
+            if (value is int) {
+              facets[key] = value;
+            } else if (value is num) {
+              facets[key] = value.toInt();
+            } else {
+              facets[key] = int.tryParse(value?.toString() ?? '0') ?? 0;
+            }
+          }
+
+          return PlacesSearchResult(
+            places: places,
+            facetCounts: facets,
+            totalCount: (mapData['total'] as num?)?.toInt() ?? places.length,
+          );
+        }
       }
+
+      throw Exception('Failed to load places: ${response.statusCode}');
     } catch (e) {
-      print("🔌 [HTTP] EXCEPTION: $e");
+      print('🔌 [HTTP] EXCEPTION: $e');
       throw Exception('Network error: $e');
     }
+  }
+
+  Map<String, int> _buildFacetsFromPlaces(List<PlaceModel> places) {
+    final facets = <String, int>{};
+    for (final place in places) {
+      final key = place.category.toLowerCase();
+      facets[key] = (facets[key] ?? 0) + 1;
+    }
+    return facets;
   }
 
   // Geocoding - search city/place by name via backend
   Future<Map<String, double>?> searchCity(String query) async {
     try {
       final response = await _api.get(
-        '/places/geocode', 
-        queryParameters: {'q': query, 'limit': '1'}
+        '/places/geocode',
+        queryParameters: {'q': query, 'limit': '1'},
       );
 
       if (response.statusCode == 200) {
@@ -55,7 +120,7 @@ class PlacesRemoteDataSource {
         }
       }
     } catch (e) {
-      print("🔌 [HTTP] Geocode EXCEPTION: $e");
+      print('🔌 [HTTP] Geocode EXCEPTION: $e');
     }
     return null;
   }
@@ -75,11 +140,11 @@ class PlacesRemoteDataSource {
         }
       }
     } catch (e) {
-      print("🔌 [HTTP] Reverse geocode EXCEPTION: $e");
+      print('🔌 [HTTP] Reverse geocode EXCEPTION: $e');
     }
     // Fallback: Hardcode for Moldova since that's the only OSM data we have
     if (lat >= 45.5 && lat <= 48.5 && lon >= 27.0 && lon <= 30.5) {
-      return "Moldova";
+      return 'Moldova';
     }
     return null;
   }
