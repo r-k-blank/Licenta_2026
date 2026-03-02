@@ -11,3 +11,31 @@ node_modules/
 build/
 dist/
 .dart_tool/
+.pub-cache/
+.pub/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Firebase / Google Services (contains API keys)
+google-services.json
+GoogleService-Info.plist
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Coverage
+coverage/
