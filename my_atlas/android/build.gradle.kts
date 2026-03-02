@@ -4,8 +4,6 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        // Aceasta este linia care permite aplicației să citească google-services.json
-        classpath("com.google.gms:google-services:4.4.2")
     }
 }
 
