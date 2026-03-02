@@ -1,0 +1,268 @@
+================================================================================
+              CAIET DE SARCINI - PRACTICA ÎN PRODUCȚIE
+================================================================================
+Student: Rusu Cătălin, TI-221
+Întreprindere: Shunea IT-Projects SRL
+Responsabil practică (întreprindere): Alexandru Iaroslavschi, director
+Responsabil practică (universitate): Bodoga Cristina, asistentă universitară
+Perioada: 26.01.2026 – 20.02.2026 (4 săptămâni, 26 zile calendaristice)
+================================================================================
+
+═══════════════════════════════════════════════════════════════════════════════════
+  CAPITOLUL 1 – CAIETUL DE SARCINI (Tabelul cu tematicile lucrărilor)
+═══════════════════════════════════════════════════════════════════════════════════
+
+┌─────┬───────────────────────────────────────────────────┬───────────┬───────────┬────────┐
+│Nr.  │ Tematica lucrărilor preconizate                   │  Început  │  Sfârșit  │Nr.zile │
+│crt. │                                                   │           │           │        │
+├─────┼───────────────────────────────────────────────────┼───────────┼───────────┼────────┤
+│  1  │ Analiza domeniului de studiu: cercetarea           │ 26.01.2026│ 30.01.2026│   5    │
+│     │ domeniului aplicațiilor de turism inteligent,      │           │           │        │
+│     │ identificarea problemelor și a necesităților       │           │           │        │
+│     │ utilizatorilor                                     │           │           │        │
+├─────┼───────────────────────────────────────────────────┼───────────┼───────────┼────────┤
+│  2  │ Stabilirea scopului și obiectivelor proiectului,   │ 31.01.2026│ 01.02.2026│   2    │
+│     │ analiza sistemelor similare (TripAdvisor,          │           │           │        │
+│     │ Polarsteps, Wanderlog, Instagram)                  │           │           │        │
+├─────┼───────────────────────────────────────────────────┼───────────┼───────────┼────────┤
+│  3  │ Elaborarea caietului de sarcini: detalierea        │ 02.02.2026│ 04.02.2026│   3    │
+│     │ cerințelor funcționale și nefuncționale ale        │           │           │        │
+│     │ sistemului informatic                              │           │           │        │
+├─────┼───────────────────────────────────────────────────┼───────────┼───────────┼────────┤
+│  4  │ Proiectarea sistemului informatic: descrierea      │ 05.02.2026│ 08.02.2026│   4    │
+│     │ comportamentală a sistemului (diagrame Use Case,   │           │           │        │
+│     │ Activity, State, Sequence, Communication)          │           │           │        │
+├─────┼───────────────────────────────────────────────────┼───────────┼───────────┼────────┤
+│  5  │ Proiectarea sistemului informatic: descrierea      │ 09.02.2026│ 12.02.2026│   4    │
+│     │ structurală a sistemului (diagrame Class,           │           │           │        │
+│     │ Component, Deployment)                              │           │           │        │
+├─────┼───────────────────────────────────────────────────┼───────────┼───────────┼────────┤
+│  6  │ Modelarea vizuală a diagramelor UML în             │ 13.02.2026│ 16.02.2026│   4    │
+│     │ Enterprise Architect, verificarea conformității    │           │           │        │
+│     │ cu standardele UML                                 │           │           │        │
+├─────┼───────────────────────────────────────────────────┼───────────┼───────────┼────────┤
+│  7  │ Redactarea raportului de practică, formularea      │ 17.02.2026│ 20.02.2026│   4    │
+│     │ concluziilor, pregătirea documentației finale      │           │           │        │
+│     │ și a prezentării                                    │           │           │        │
+├─────┼───────────────────────────────────────────────────┼───────────┼───────────┼────────┤
+│     │                                          TOTAL:   │           │           │  26    │
+└─────┴───────────────────────────────────────────────────┴───────────┴───────────┴────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════════
+  CAPITOLUL 2 – SARCINA INDIVIDUALĂ
+═══════════════════════════════════════════════════════════════════════════════════
+
+Tema: Sistem informatic pentru planificarea călătoriilor
+
+┌─────┬───────────────────────────────────────────────────┬──────────────────────────────────┐
+│Nr.  │ Conținutul concis al sarcinilor individuale        │ Mențiune cu privire la realizare │
+│crt. │                                                   │                                  │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│  1  │ Analiza domeniului de studiu                       │ Realizat: cercetarea domeniului  │
+│     │                                                   │ aplicațiilor de turism, analiza  │
+│     │                                                   │ tendințelor și a nevoilor        │
+│     │                                                   │ utilizatorilor                   │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│  2  │ Cercetarea domeniului                              │ Realizat: studiul aplicațiilor   │
+│     │                                                   │ existente, al API-urilor         │
+│     │                                                   │ cartografice și al tehnologiilor │
+│     │                                                   │ de rutare                        │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│  3  │ Definirea scopului și a obiectivelor               │ Realizat: stabilirea obiectivelor│
+│     │                                                   │ generale și specifice ale        │
+│     │                                                   │ sistemului informatic            │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│  4  │ Analiza sistemelor similare                        │ Realizat: compararea cu          │
+│     │                                                   │ TripAdvisor, Polarsteps,         │
+│     │                                                   │ Wanderlog, Instagram             │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│  5  │ Elaborarea caietului de sarcini                    │ Realizat: definirea cerințelor   │
+│     │                                                   │ funcționale și nefuncționale     │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│  6  │ Descrierea comportamentală a sistemului            │ Realizat: diagrame Use Case,     │
+│     │ (imaginea generală, fluxuri, stări, scenarii,     │ Activity, State, Sequence,       │
+│     │ fluxuri de mesaje)                                 │ Communication                   │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│  7  │ Descrierea structurală a sistemului                │ Realizat: diagrame Class,        │
+│     │ (structura statică, dependențe, deployment)        │ Component, Deployment            │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│  8  │ Modelarea echipamentelor mediului de               │ Realizat: diagrama Deployment    │
+│     │ implementare                                       │ cu noduri, artefacte și          │
+│     │                                                   │ protocoale de comunicare         │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│  9  │ Redactarea raportului de practică                  │ Realizat: structurarea și        │
+│     │                                                   │ redactarea documentului final    │
+│     │                                                   │ conform cerințelor academice     │
+├─────┼───────────────────────────────────────────────────┼──────────────────────────────────┤
+│ 10  │ Formularea concluziilor și pregătirea              │ Realizat: sintetizarea           │
+│     │ prezentării                                        │ rezultatelor și pregătirea       │
+│     │                                                   │ materialelor de susținere        │
+└─────┴───────────────────────────────────────────────────┴──────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════════
+  FIȘA DE ACTIVITATE
+═══════════════════════════════════════════════════════════════════════════════════
+
+──────────────────────────────────────────────────────────────────────────────────
+  SĂPTĂMÂNA 1 (26.01.2026 – 01.02.2026)
+──────────────────────────────────────────────────────────────────────────────────
+
+SARCINI PLANIFICATE:
+• Analiza domeniului aplicațiilor mobile de turism inteligent și identificarea 
+  problemelor existente în procesul de planificare a călătoriilor
+• Cercetarea soluțiilor existente pe piață și a tehnologiilor disponibile
+• Stabilirea scopului și a obiectivelor proiectului
+• Analiza comparativă a sistemelor similare
+
+ACTIVITĂȚI DESFĂȘURATE:
+• Am studiat domeniul aplicațiilor mobile dedicate turismului, analizând 
+  tendințele actuale și comportamentul utilizatorilor în procesul de planificare 
+  a călătoriilor
+• Am identificat principalele probleme ale abordării fragmentate actuale: 
+  utilizarea mai multor platforme separate pentru hărți, inspirație, planificare 
+  și comunicare
+• Am cercetat componenta geospațială a aplicațiilor de călătorie, inclusiv 
+  motoarele de rutare, datele cartografice deschise și funcționarea offline
+• Am analizat rolul inteligenței artificiale în personalizarea recomandărilor 
+  turistice și al componentei sociale în ecosistemul aplicațiilor
+• Am efectuat o analiză comparativă a sistemelor similare: TripAdvisor 
+  (recenzii și recomandări), Polarsteps și FindPenguins (jurnal de călătorie), 
+  Wanderlog (planificare detaliată), Instagram (inspirație vizuală)
+• Am stabilit scopul proiectului: dezvoltarea unei aplicații mobile inteligente 
+  care integrează explorarea geografică, planificarea traseelor, interacțiunea 
+  socială și documentarea experiențelor într-un singur sistem
+• Am definit obiectivele specifice: hartă interactivă, planificator de 
+  itinerarii cu rutare optimizată, componentă socială, asistent AI
+
+OBSERVAȚII PERSONALE:
+Am constatat că pe piața actuală nu există o soluție care să integreze complet 
+rutarea optimizată, recomandarea inteligentă, profilul social și funcționarea 
+offline într-un singur produs. Majoritatea aplicațiilor acoperă bine doar una 
+sau două dimensiuni ale procesului de călătorie. Această lacună confirmă 
+relevanța și necesitatea proiectului propus. Analiza sistemelor similare mi-a 
+oferit o perspectivă clară asupra funcționalităților esențiale și a punctelor 
+diferențiatoare pe care trebuie să le includ în sistemul meu.
+
+──────────────────────────────────────────────────────────────────────────────────
+  SĂPTĂMÂNA 2 (02.02.2026 – 08.02.2026)
+──────────────────────────────────────────────────────────────────────────────────
+
+SARCINI PLANIFICATE:
+• Elaborarea caietului de sarcini cu cerințele funcționale și nefuncționale
+• Proiectarea descrierii comportamentale a sistemului
+• Realizarea diagramelor UML comportamentale (Use Case, Activity, State)
+
+ACTIVITĂȚI DESFĂȘURATE:
+• Am detaliat cerințele funcționale ale sistemului: autentificare securizată 
+  (login, înregistrare, recuperare parolă, autentificare Google), administrarea 
+  profilului utilizatorului, gestionarea postărilor și a conținutului social
+• Am definit cerințele funcționale pentru modulul de călătorie: creare și 
+  gestionare itinerarii, adăugare activități, rutare optimizată prin OSRM, 
+  tracking GPS în timp real, funcționare offline cu SQLite
+• Am specificat cerințele funcționale pentru componentele de comunicare: chat 
+  în timp real prin WebSocket, notificări push, planificare asistată de AI
+• Am formulat cerințele nefuncționale: performanță, securitate a datelor, 
+  fiabilitate, scalabilitate, disponibilitate offline, compatibilitate 
+  cross-platform
+• Am elaborat diagramele Use Case: UC-1 (Autentificare utilizator), UC-2 
+  (Planificare călătorie), UC-3 (Interacțiune socială) — cu actori, cazuri 
+  de utilizare, relații include/extend conform standardelor UML
+• Am realizat diagramele de Activitate: ACT-1 (Flux creare călătorie), ACT-2 
+  (Flux călătorie live cu tracking GPS), ACT-3 (Flux trimitere mesaj)
+• Am modelat diagramele de Stare: ST-1 (Stări autentificare), ST-2 (Stări 
+  călătorie live), ST-3 (Stări notificare) — cu stări denumite la infinitiv 
+  sau participiu, condiții de gardă și puncte finale denumite
+
+OBSERVAȚII PERSONALE:
+Elaborarea cerințelor m-a ajutat să structurez clar funcționalitățile 
+sistemului și să identific dependențele dintre module. Realizarea diagramelor 
+comportamentale UML a necesitat o atenție deosebită la respectarea regulilor 
+profesorului: denumirile stărilor la infinitiv sau participiu, condițiile de 
+gardă în paranteze pătrate, un singur punct inițial per diagramă. Am observat 
+că modelarea vizuală a fluxurilor clarifică semnificativ logica aplicației 
+și evidențiază scenariile alternative care pot apărea în utilizare.
+
+──────────────────────────────────────────────────────────────────────────────────
+  SĂPTĂMÂNA 3 (09.02.2026 – 15.02.2026)
+──────────────────────────────────────────────────────────────────────────────────
+
+SARCINI PLANIFICATE:
+• Proiectarea descrierii structurale a sistemului
+• Realizarea diagramelor UML structurale (Class, Component, Deployment)
+• Realizarea diagramelor de Secvență și Comunicare
+• Modelarea în Enterprise Architect
+
+ACTIVITĂȚI DESFĂȘURATE:
+• Am realizat diagramele de Secvență: SEQ-1 (Login și conectare WebSocket), 
+  SEQ-2 (Trimitere mesaj chat), SEQ-3 (Like postare) — cu participanți 
+  stereotipați (boundary, control, entity) și mesaje numerotate
+• Am elaborat diagramele de Comunicare: COL-1 (Descoperire loc și adăugare 
+  favorite), COL-2 (Follow cont privat), COL-3 (Conversație AI și creare 
+  călătorie) — cu obiecte denumite „obj : Clasă" și mesaje numerotate
+• Am proiectat diagramele de Clase: CLS-1 (Model social — User, Post, Comment, 
+  Like, Follow, Notification), CLS-2 (Model călătorii — Trip, Activity, 
+  WishlistItem, repository, bloc), CLS-3 (Model chat și AI — Conversation, 
+  Message, AiConversation, AiMessage)
+• Am realizat diagramele de Componente: CMP-1 (Componente mobile Flutter), 
+  CMP-2 (Componente backend NestJS), CMP-3 (Componente infrastructură)
+• Am modelat diagrama de Deployment (DEP-1): dispozitiv mobil, server backend, 
+  motor Docker, containere (PostgreSQL, MinIO, Redis, OSRM, TileServer, ntfy), 
+  Ollama AI — cu protocoale și porturi de comunicare
+• Am transpus toate diagramele în scripturi Enterprise Architect (JScript) 
+  pentru generarea automată a diagramelor UML
+
+OBSERVAȚII PERSONALE:
+Proiectarea structurală a evidențiat complexitatea arhitecturii sistemului: 
+aplicația Flutter cu pattern BLoC, backend NestJS cu Prisma ORM, și multiple 
+servicii Docker. Diagrama de Deployment a fost deosebit de utilă pentru a 
+vizualiza modul în care toate componentele interacționează prin protocoale 
+specifice (HTTP/REST, WebSocket, TCP). Transpunerea diagramelor în scripturi 
+EA a necesitat cunoștințe aprofundate ale API-ului Sparx Enterprise Architect 
+și m-a ajutat să înțeleg mai bine standardele UML prin aplicarea practică a 
+regulilor de modelare.
+
+──────────────────────────────────────────────────────────────────────────────────
+  SĂPTĂMÂNA 4 (16.02.2026 – 20.02.2026)
+──────────────────────────────────────────────────────────────────────────────────
+
+SARCINI PLANIFICATE:
+• Verificarea și corectarea diagramelor UML conform standardelor
+• Redactarea finală a raportului de practică
+• Formularea concluziilor
+• Pregătirea documentației finale și a prezentării
+
+ACTIVITĂȚI DESFĂȘURATE:
+• Am verificat conformitatea tuturor celor 22 de diagrame UML cu standardele 
+  și regulile de modelare: denumiri corecte ale cazurilor de utilizare (verb 
+  la infinitiv, maxim 3 cuvinte), direcții corecte ale relațiilor include/ 
+  extend, denumiri ale stărilor la infinitiv sau participiu, mesaje numerotate 
+  în diagramele de secvență și comunicare
+• Am corectat și optimizat diagramele identificate cu neconformități: 
+  interfețe prefixate cu „I" în diagramele de componente, compoziții 
+  (agregare puternică) în diagramele de clase, tipuri corecte de conectori 
+  pentru fiecare tip de diagramă
+• Am redactat raportul de practică incluzând: analiza domeniului, cercetarea 
+  soluțiilor existente, caietul de sarcini cu cerințe funcționale și 
+  nefuncționale, proiectarea comportamentală și structurală a sistemului
+• Am structurat capitolul de proiectare cu subcapitolele corespunzătoare: 
+  2.1 (descrierea comportamentală) și 2.2 (descrierea structurală)
+• Am formulat concluziile practicii și am pregătit materialele de susținere
+• Am finalizat documentația completă pentru prezentare
+
+OBSERVAȚII PERSONALE:
+Etapa de verificare și corectare a diagramelor a demonstrat importanța 
+respectării riguroase a standardelor UML — chiar și detalii precum direcția 
+relațiilor extend/include sau tipul de agregare pot schimba semnificativ 
+sensul diagramei. Experiența practicii în producție la Shunea IT-Projects 
+mi-a oferit oportunitatea de a aplica cunoștințele teoretice într-un context 
+real, de a înțelege provocările arhitecturii unui sistem complex și de a 
+dezvolta competențe practice în modelarea UML și proiectarea sistemelor 
+informatice. Proiectul ATLAS demonstrează cum o soluție integrată poate 
+răspunde eficient nevoilor fragmentate ale utilizatorilor în domeniul 
+turismului inteligent.
+
+================================================================================
+                              SFÂRȘIT CAIET DE SARCINI
+================================================================================

@@ -1,0 +1,25 @@
+{
+  "options": {
+    "paths": {
+      "root": "/data",
+      "fonts": "/data/fonts",
+      "sprites": "/data/sprites",
+      "styles": "/data/styles",
+      "mbtiles": "/data"
+    }
+  },
+  "styles": {
+    "basic": {
+      "style": "basic.json",
+      "tilejson": {
+        "name": "Basic",
+        "attribution": "© OpenStreetMap contributors"
+      }
+    }
+  },
+  "data": {
+    "moldova": {
+      "mbtiles": "moldova.mbtiles"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: atlas_db
+    restart: always
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: atlas_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  minio:
+    image: minio/minio
+    container_name: atlas_storage
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio_data:/data
+
+  redis:
+    image: redis:alpine
+    container_name: atlas_cache
+    ports:
+      - "6379:6379"
+
+  osrm:
+    image: osrm/osrm-backend
+    container_name: atlas_routing
+    restart: always
+    ports:
+      - "5001:5000"
+    volumes:
+      - .:/data
+    command: osrm-routed --algorithm mld /data/moldova-260108.osrm
+
+  tileserver:
+    image: maptiler/tileserver-gl:latest
+    container_name: atlas_tiles
+    restart: always
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./tileserver:/data
+    command: --config /data/config.json --port 8080
+
+  ntfy:
+    image: binwiederhier/ntfy
+    container_name: atlas_push
+    restart: always
+    ports:
+      - "8090:80"
+    volumes:
+      - ntfy_data:/var/lib/ntfy
+    environment:
+      - TZ=Europe/Chisinau
+    command:
+      - serve
+      - --base-url=http://192.168.1.7:8090
+
+volumes:
+  postgres_data:
+  minio_data:
+  ntfy_data:

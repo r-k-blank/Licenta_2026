@@ -1,0 +1,13 @@
+# Large OSRM/OSM binary data files (too large for GitHub)
+*.osm.pbf
+*.osrm
+*.osrm.*
+
+# Large map tile data
+tileserver/moldova.mbtiles
+
+# Dependencies
+node_modules/
+build/
+dist/
+.dart_tool/
